@@ -762,6 +762,31 @@ const tapPin = document.getElementById("tap-pin");
 // ==========================================================
 // 4. 入口 ── 曲一覧の 🛌 から呼ばれます
 // ==========================================================
+/*
+---- 開くたび・閉じるたびに1つ増やす番号です(v299)----
+
+【竹弘の実機で起きたこと(2026-11-29、v298 のテストの途中)】
+
+    「瞬間的に触れたのか、再生画面になってないのに曲が鳴りました」
+
+    🛌 に指が一瞬触れてこの画面が開き、「曲を読み込んでいます…」の間に「やめる」で閉じた。
+    ところが openTapCorrection() は、曲を読み込む(await loadTapSong)のを待っている途中だったので、
+    閉じた後も止まらずに続き、読み込みが終わった瞬間に resetTapPhase() で曲を鳴らし始めた
+    (画面は閉じたまま。メインメニューのデッキは止まったまま)。v147 からあった穴。
+
+    同じ穴で、曲Aを開いてすぐ閉じ、続けて曲Bを開くと、曲Aの読み込みが後から終わって、
+    曲Bの画面に曲Aの音を入れてしまうこともありえた(v298 までは loadTapSong が tapState.songBuffer に直接入れていた)。
+
+【直し方】
+
+    開く時に番号を1つ増やして控え、閉じる時(closeTapCorrection)にも1つ増やします。
+    待ち(await)から戻るたびに「控えた番号が今の番号と同じか」を確かめ、違えば
+    (= 待っている間に閉じられた・別の曲が開かれた)、読み込んだものを捨てて黙って終わります。
+    ⚠️ 曲の読み込み(decodeAudioData)そのものは途中で止められないので、終わるのを待ってから捨てます。
+    ⚠️ js/settings.js の licenseDetailRequestNo(ライセンスの全文を読む途中で戻った時)と同じ考え方です。
+*/
+let tapOpenRequestNo = 0;
+
 /**
  * タップ補正画面を開きます。
  *
@@ -795,6 +820,11 @@ async function openTapCorrection(trackId){
         return;
 
     }
+
+    // (v299)この開き方の番号を控えます(上の tapOpenRequestNo の説明)
+    tapOpenRequestNo++;
+
+    const requestNo = tapOpenRequestNo;
 
     tapState.trackId = trackId;
     tapState.track = track;
@@ -864,7 +894,15 @@ async function openTapCorrection(trackId){
     tapState.posSec = TAP_POS_A_DEFAULT_SEC;
 
     // 前回この端末で合わせた遅延を引き継ぎます(2曲目以降が楽になります)
-    tapState.latencyMs = await loadTapLatency();
+    const latencyMs = await loadTapLatency();
+
+    /*
+    (v299)待っている間に別の曲が開かれていたら、こちらはここで終わります(後から開いた方に任せる)。
+    ⚠️ 番号を確かめてから tapState に入れます(先に入れると、後から開いた曲の値を上書きしてしまう)。
+    */
+    if(requestNo !== tapOpenRequestNo){ return; }
+
+    tapState.latencyMs = latencyMs;
 
     /*
     再生中の曲を止めます。マイピッチ設定(js/setup.js)と同じ考え方で、
@@ -886,15 +924,36 @@ async function openTapCorrection(trackId){
 
     setTapGuide("曲を読み込んでいます…");
 
-    const loaded = await loadTapSong(track);
+    const loadStartMs = performance.now();
 
-    if(!loaded){
+    const songBuffer = await loadTapSong(track);
+
+    /*
+    (v299)読み込んでいる間に「やめる」で閉じられた・別の曲が開かれた時は、ここで終わります。
+    読み込んだ曲は tapState に入れずに捨てます(この関数が終われば、誰も持っていないので片付けられる)。
+    ⚠️ これが無いと、閉じた画面のまま曲が鳴り出します(上の tapOpenRequestNo の【竹弘の実機で起きたこと】)。
+    */
+    if(requestNo !== tapOpenRequestNo){
+
+        console.log(
+            "ノリ注入の画面は、曲を読み込んでいる間に閉じられたので、読み込んだ曲を捨てました(鳴らしません) :",
+            track.file_name,
+            "/ 読み込み " + ((performance.now() - loadStartMs) / 1000).toFixed(2) + "秒"
+        );
+
+        return;
+
+    }
+
+    if(!songBuffer){
 
         setTapGuide("曲を読み込めませんでした。\n閉じてもう一度お試しください。");
 
         return;
 
     }
+
+    tapState.songBuffer = songBuffer;
 
     /*
     前に測ってある曲(🕺)は、タップを飛ばして微調整画面から始めます(v153)。
@@ -1025,7 +1084,12 @@ function getTapAudioContext(){
 /**
  * 曲のファイルを読み、音の波形データ(AudioBuffer)にほどきます。
  *
- * @return {boolean} 読めたら true
+ * @return {AudioBuffer|null} ほどいた波形データ。読めなかった時は null
+ *
+ * ⚠️ (v299)v298 までは、ほどいた波形データをこの関数が tapState.songBuffer に直接入れ、
+ *    true / false を返していました。読み込んでいる間に画面が閉じられた・別の曲が開かれた時に、
+ *    古い曲の波形データで上書きしてしまうため、v299 から「返すだけ」にしました。
+ *    入れるのは呼ぶ側(openTapCorrection)が、まだその曲の画面が開いているかを確かめてからです。
  *
  * 【なぜ <audio> ではなく波形データにするのか】
  *
@@ -1053,7 +1117,7 @@ async function loadTapSong(track){
 
             console.error("この曲へのアクセスが許可されませんでした :",track.file_name);
 
-            return false;
+            return null;
 
         }
 
@@ -1067,9 +1131,8 @@ async function loadTapSong(track){
         作ります(v156でこちらへ移しました。理由はあちらのコメント)。
         */
 
-        tapState.songBuffer = await tapState.audioCtx.decodeAudioData(arrayBuffer);
-
-        return true;
+        // (v299)ここでは tapState に入れず、返すだけです(上の ⚠️)
+        return await tapState.audioCtx.decodeAudioData(arrayBuffer);
 
     }
     catch(error){
@@ -1081,7 +1144,7 @@ async function loadTapSong(track){
             error.message
         );
 
-        return false;
+        return null;
 
     }
 
@@ -4812,6 +4875,12 @@ function showTapScreen(){
  * タップ補正画面を閉じて、メインメニューへ戻ります。
  */
 function closeTapCorrection(){
+
+    /*
+    (v299)番号を1つ進めます。曲を読み込んでいる途中の openTapCorrection は、読み込みが終わった時に
+    番号が変わっているのに気づいて、鳴らさずに終わります(tapOpenRequestNo の説明)。
+    */
+    tapOpenRequestNo++;
 
     stopTapSound();
 
