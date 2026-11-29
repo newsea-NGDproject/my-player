@@ -30,9 +30,12 @@
       (竹弘「1.2.OKです」)
     ・段に分けて作る(竹弘「ALLOKです」):
           段1(v298)… 送る側。長押し → QR を出す。ライセンスと商標の表示
-          段2(v300)… 読む側。QR の画面のボタンの行に 📷 を足す。読んで照らし合わせ、画面に出すだけ  ← この版
-          段3(v301)… 受け取る。ノリ注入の最後の確認(A地点の微調整)から始め、確定保存で 🕺
-          (v299 はノリ注入の画面の直しを先に入れたので、段2・段3 は1つずつずれた)
+          段2(v300)… 読む側。QR の画面のボタンの行に 📷 を足す。読んで照らし合わせ、画面に出す
+          段3(v306)… 受け取る。読めた結果の「🕺 この曲に保存」→ 確認 → そのまま保存して 🕺  ← この版
+                      (竹弘 2026-11-29「一致したら、上書き確認をして上書きして終了でいいです。微調整などは、
+                        読み込み完了後に、のり注入をタップすればいい」)
+          (v299 はノリ注入の画面の直し、v301〜v305 は起動の直しと起動の画面の1本化を先に入れたので、
+           段2 は v300、段3 は v306 になった)
     ・「QR」のボタンは、文字ではなく QR らしい黒と白の絵にする(竹弘 2026-11-29「QRコードっぽい黒と白のイラスト
       作れないかな」。v300。のりが描いた単純な図形なので著作権の心配は無く、絵だけなら商標の表示も要らない)
     ・フリックは「上 = QR」の1つだけ。将来の「下 = 自動解析」の場所は空けておく
@@ -88,7 +91,35 @@
     数字が壊れている                       … 「読み取れませんでした」と出して止める
     ノリRun のデータ                       … カメラを止め、枠の中に中身と照らし合わせの結果を出す(showNoriShareResult)
 
- ⚠️ 段2 では保存しません(DB に書かない)。受け取って保存するのは段3。
+ ⚠️ 読んだだけでは保存しません(DB に書かない)。保存するのは、読めた結果の「🕺 この曲に保存」を押して、
+    確認で「保存する / 上書きする」を押した時だけです(v306 = 段3。下の【受け取って保存する仕組み】)。
+
+----------------------------------------------------------------------
+
+【受け取って保存する仕組み(v306 = 段3)】
+
+ 読めた結果の画面(showNoriShareResult)に「🕺 この曲に保存」を出します。押すと(takeNoriSharePayload)、
+
+    ① 枠の中に確認を出す(🕺 の曲は「上書きしますか?」、🛌 の曲は「保存しますか?」。長さが違う時は ⚠️ の一言も入れる)。
+       ボタンは「やめる」(読めた結果の画面に戻る)と「保存する / 上書きする」
+       ⚠️ ブラウザの確認の小窓(confirm)は使わない(出ている間 JavaScript が止まり、曲を鳴らしながらだとカチッや
+          繋ぎの処理まで止まるため。v129 からアプリ全体で使わない方針)
+    ② 「保存する / 上書きする」なら、ノリ注入の確定保存と同じ形で保存する(finishNoriShareSave → saveNoriSharePayload)
+         BPM・1拍目・接続点・表打ちの答えを書く / 再生ピッチ(userBPM)を消して元ピッチに戻す /
+         🛌 → 🕺 の印と注入日時(js/nori.js の markNoriInjected)/ 曲一覧のその行を描き直す(refreshRow)/
+         今かかっている曲なら、新しい BPM を当て直す(applyTrackTempo)
+    ③ QR の画面を閉じて、一言(「ノリ注入のデータを保存しました」)
+
+ 竹弘の決めた形(2026-11-29):「一致したら、上書き確認をして上書きして終了でいいです。微調整などは、読み込み完了後に、
+ のり注入をタップすればいい」→ 受け取った時にノリ注入の画面は開きません。合わせ直したい時は、保存した後に 🕺 を
+ タップすれば、いつものノリ注入の画面(保存した値で A地点の微調整から)が開きます。
+ ⚠️ CD の取り込み方などで、曲の頭に入っている無音の長さが人によって少し違うと、受け取った値が数ms〜数十ms ずれることが
+    あります。その時は 🕺 から A地点と B地点の両方で、同じ量だけ合わせ直します(長さが同じなら、ふつうはそのまま使える)。
+ ⚠️ 長さが違う曲(⚠️ が出た時)でも保存できます(竹弘 OK 2026-11-29)。別の版でも使えることがあり、だめなら 🕺 から
+    直せるためです。確認の文に「⚠️ 長さが ◯秒 違います」を入れて、知った上で選んでもらいます。
+ ⚠️ 🛌 の曲(上書きするデータが無い時)も確認を出します(竹弘 OK。押し間違えの防止)。
+ ⚠️ ノリ注入の画面(js/tap.js)は触っていません。保存の形は js/tap.js の saveTapResult・confirmTapPhase と同じにしています
+    (あちらを変える時は、こちらも見ること)。
  ⚠️ BarcodeDetector は Android の Chrome にある道具です(Google Play 開発者サービスを使う)。無い端末では
     「この端末では QR を読めません」と出し、🐛 に理由を残します。ライブラリは要らない(ライセンスの一覧にも載せない)。
  ⚠️ QR から読んだ文字は「外から来た文字」です。画面に出す時は必ず textContent に入れます(innerHTML に入れない)。
@@ -264,6 +295,13 @@ let noriShareDetector        = null;
 let noriShareScanTimer       = 0;
 let noriShareHintTimer       = 0;
 let noriShareLastSkipped     = "";
+
+/*
+(v306)いちばん最後に読めたノリ注入のデータ(parseNoriSharePayload の payload)と、その QR の文字。
+読めた結果の画面の「🕺 この曲に保存」で使います(takeNoriSharePayload)。閉じたら空に戻します。
+*/
+let noriShareReceivedPayload = null;
+let noriShareReceivedText    = "";
 
 
 // ==========================================================
@@ -1073,6 +1111,206 @@ function closeNoriSharePanel(){
     noriShareTrackId = null;
     noriShareMode = "";
 
+    // (v306)読めたデータの控えも捨てます(次に開いた画面で、前の曲のデータを保存しないように)
+    noriShareReceivedPayload = null;
+    noriShareReceivedText = "";
+
+}
+
+/**
+ * (v306)読めた結果の画面の「🕺 この曲に保存」が押された時(冒頭の【受け取って保存する仕組み】)。
+ *
+ * 枠の中に確認(「保存しますか?」/「上書きしますか?」と「保存する」「やめる」)を出します。
+ *
+ * ⚠️ ブラウザの確認の小窓(confirm・alert)は使いません。小窓が出ている間は JavaScript が丸ごと止まり、
+ *    曲を鳴らしながら受け取った時に、カチッや曲の繋ぎの処理まで止まってしまうためです
+ *    (v129 からアプリ全体で使わない方針。js/tap.js の showTapToast のコメント)。
+ */
+function takeNoriSharePayload(){
+
+    const trackId = noriShareTrackId;
+    const payload = noriShareReceivedPayload;
+
+    const track = (trackId && typeof libraryMap !== "undefined") ? libraryMap[trackId] : null;
+
+    if(!track || !payload){ return; }
+
+    const match = compareNoriShareDuration(payload,track);
+
+    const box = noriShareResultEl;
+
+    box.textContent = "";
+
+    const addLine = function(className,chunks){
+        const line = document.createElement("div");
+        line.className = className;
+        fillNoriShareChunks(line,chunks);
+        box.appendChild(line);
+    };
+
+    // 曲名は「外から来た文字」ではない(この端末の曲)が、ほかと同じく textContent で入れます
+    const myTitle = (typeof buildTitleText === "function") ? buildTitleText(track) : (track.title || track.file_name || "");
+
+    addLine("nori-share-result-title",[track.is_analyzed ? "🕺 上書きしますか?" : "🕺 保存しますか?"]);
+
+    addLine("nori-share-confirm-song",[myTitle]);
+
+    addLine("nori-share-confirm-text",track.is_analyzed
+        ? ["この曲のノリ注入のデータを、","受け取ったデータで","上書きします。"]
+        : ["受け取ったノリ注入のデータを、","この曲に保存します。"]);
+
+    // 長さが違う・比べられない時は、知った上で選んでもらいます(竹弘 OK 2026-11-29)
+    if(!match.known){
+        addLine("nori-share-judge nori-share-judge-warn",["⚠️ 曲の長さを","比べられません"]);
+    }
+    else if(!match.same){
+        addLine("nori-share-judge nori-share-judge-warn",["⚠️ 長さが " + match.diff.toFixed(1) + "秒 違います","(別の版かもしれません)"]);
+    }
+
+    const row = document.createElement("div");
+    row.className = "nori-share-confirm-row";
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "nori-share-take-btn";
+    saveBtn.textContent = track.is_analyzed ? "上書きする" : "保存する";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "nori-share-cancel-btn";
+    cancelBtn.textContent = "やめる";
+
+    saveBtn.addEventListener("click",function(event){
+
+        event.stopPropagation();
+
+        saveBtn.disabled = true;
+        cancelBtn.disabled = true;
+
+        finishNoriShareSave(track,payload,match);
+
+    });
+
+    cancelBtn.addEventListener("click",function(event){
+
+        event.stopPropagation();
+
+        console.log("QR で受け取ったデータの保存をやめました : " + track.file_name);
+
+        // 読めた結果の画面に戻します(📷 で読み直す・✕ で閉じる・もう一度「🕺 この曲に保存」を選べる)
+        showNoriShareResult(payload,noriShareReceivedText);
+
+    });
+
+    row.appendChild(cancelBtn);
+    row.appendChild(saveBtn);
+
+    box.appendChild(row);
+
+}
+
+/**
+ * (v306)確認で「保存する / 上書きする」が押された時。保存して、QR の画面を閉じ、一言を出します。
+ * 保存できなかった時は、枠の中に一言を出します(📷 で読み直せる)。
+ */
+async function finishNoriShareSave(track,payload,match){
+
+    const saved = await saveNoriSharePayload(track,payload,match);
+
+    if(!saved){
+
+        setNoriShareMessage(["保存に","失敗しました。","\n","もう一度","お試しください。"]);
+
+        return;
+
+    }
+
+    closeNoriSharePanel();
+
+    // 一言のお知らせ(ノリ注入の画面と同じ部品。js/tap.js の showTapToast。メインメニューの上でも出せる)
+    if(typeof showTapToast === "function"){
+
+        showTapToast("ノリ注入のデータを保存しました BPM " + Number(payload.bpm).toFixed(2));
+
+    }
+
+}
+
+/**
+ * (v306)QR で受け取ったノリ注入のデータを、この曲に保存します。
+ *
+ * ⚠️ ノリ注入の確定保存と同じ形にしています(js/tap.js の saveTapResult と confirmTapPhase の保存の後)。
+ *    あちらを変える時は、こちらも見ること。
+ *
+ *     ① BPM・1拍目・接続点・表打ちの答えを書き、再生ピッチ(userBPM)を消す(元ピッチから鳴らすため。v254 と同じ理由)
+ *     ② 🛌 → 🕺 の印と注入日時(js/nori.js の markNoriInjected。中で DB に書く)
+ *     ③ 曲一覧のその行を描き直す(refreshRow)/ 今かかっている曲なら新しい BPM を当て直す(applyTrackTempo。v253 と同じ理由)
+ *
+ * ⚠️ 書くのに失敗した時は、書き換える前の値に戻します(画面と DB が食い違わないように)。
+ *
+ * @return {Promise<boolean>} 保存できたら true
+ */
+async function saveNoriSharePayload(track,payload,match){
+
+    const before = {
+        manualBPM: track.manualBPM,
+        startTS: track.startTS,
+        endTS: track.endTS,
+        strideOffsetBeats: track.strideOffsetBeats,
+        userBPM: track.userBPM
+    };
+
+    try{
+
+        track.manualBPM = payload.bpm;
+        track.startTS = payload.s;
+        track.endTS = payload.e;
+        track.strideOffsetBeats = (payload.so === 1) ? 1 : 0;
+        track.userBPM = null;
+
+        await idbPut(STORE_MUSIC,track);
+
+    }
+    catch(error){
+
+        track.manualBPM = before.manualBPM;
+        track.startTS = before.startTS;
+        track.endTS = before.endTS;
+        track.strideOffsetBeats = before.strideOffsetBeats;
+        track.userBPM = before.userBPM;
+
+        console.error("QR で受け取ったノリ注入のデータを保存できませんでした :",track.file_name,error && error.name,error && error.message);
+
+        return false;
+
+    }
+
+    // ② 🛌 → 🕺(値を書けた後に印を付ける。逆にすると「🕺 なのにデータが無い曲」ができる。js/tap.js と同じ順番)
+    if(typeof markNoriInjected === "function"){ await markNoriInjected(track.track_id); }
+
+    console.log(
+        "QR で受け取ったノリ注入のデータを保存しました : " + track.file_name +
+        " / BPM " + Number(payload.bpm).toFixed(4) +
+        " / 1拍目 " + Number(payload.s).toFixed(3) + "s" +
+        " / 接続点 " + Number(payload.e).toFixed(3) + "s" +
+        " / 表打ち(2拍に1回) " + track.strideOffsetBeats +
+        " / 送った曲 " + (payload.t || "?") +
+        " / 長さの差 " + (match && match.known ? match.diff.toFixed(2) + "秒" + (match.same ? "" : "(⚠️ 違う)") : "比べられない") +
+        " / 前のデータ " + (typeof before.manualBPM === "number" ? "BPM " + before.manualBPM.toFixed(4) + "(上書きしました)" : "なし") +
+        " / 再生ピッチ " + (before.userBPM ? before.userBPM + " → 元ピッチに戻しました" : "無し(元ピッチのまま)")
+    );
+
+    // ③ 曲一覧のその行(🛌 → 🕺)と、今の曲の速さ
+    if(typeof refreshRow === "function"){ refreshRow(track.track_id); }
+
+    if(typeof currentTrackId !== "undefined" && track.track_id === currentTrackId && typeof applyTrackTempo === "function"){
+
+        applyTrackTempo(track);
+
+    }
+
+    return true;
+
 }
 
 
@@ -1425,7 +1663,41 @@ function showNoriShareResult(payload,text){
     addRow("1拍目",formatNoriShareClock(payload.s,2));
     addRow("接続点",formatNoriShareClock(payload.e,2));
 
-    addLine("nori-share-note",["(試験中:","まだ保存しません)"]);
+    /*
+    ---- (v306)「🕺 この曲に保存」(冒頭の【受け取って保存する仕組み】)----
+    押した時に使う値を控えておきます(押すまでの間に、画面の中身は変わらないため)。
+    QR の文字も控えます(確認の「やめる」で、この画面に戻す時に使う)。
+    */
+    noriShareReceivedPayload = payload;
+    noriShareReceivedText = text;
+
+    const takeBtn = document.createElement("button");
+    takeBtn.type = "button";
+    takeBtn.className = "nori-share-take-btn";
+    takeBtn.textContent = "🕺 この曲に保存";
+
+    takeBtn.addEventListener("click",function(event){
+
+        // 押した合図が画面まで上がって、画面が閉じる処理と重ならないようにします(📷 と同じ)
+        event.stopPropagation();
+
+        takeNoriSharePayload();
+
+    });
+
+    box.appendChild(takeBtn);
+
+    if(track && track.is_analyzed){
+
+        // 🕺 の曲に受け取る(上書き)時は、そう伝えます(押すと確認も出る)
+        addLine("nori-share-note",["今のノリ注入のデータに","上書きします"]);
+
+    }
+    else{
+
+        addLine("nori-share-note",["保存した後に 🕺 をタップすると、","耳で確かめられます"]);
+
+    }
 
     setNoriShareMode("result");
 
