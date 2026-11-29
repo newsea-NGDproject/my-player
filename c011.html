@@ -25,7 +25,7 @@
     ※ 旧「cNNN-vX.Y-bsNN」形式はCLAUDE.mdで廃止済みなので、
       あわせて今の形に直しました。
 -->
-<title>ノリRun (v302) 起動OP</title>
+<title>ノリRun (v303) 起動OP</title>
 
 <style>
 /* 全体設定 */
@@ -524,7 +524,61 @@ setTimeout(function () {
     // 答えを待つのは1秒まで(js/scanner.js の FOLDER_PERMISSION_QUERY_TIMEOUT_MS と同じ。竹弘と決めた「A」)
     const NORI_EARLY_CHECK_WAIT_MS = 1000;
 
+    /*
+    ---- 【開発用調査ログ】(v303)起動の記録(アプリを閉じても残る帳面に書く) ----
+    このページには🐛が無いので、js/setup.js の recordBootDiag と同じ帳面(localStorage の NORI_BOOT_DIAG_KEY)に書きます。
+    c014 が起動した時に、🐛へまとめて出します(js/setup.js の showSavedBootDiag)。
+    ⚠️ 動き(何を書き置くか)は v302 と同じです。記録するだけ。原因が分かったら、「(v303)」の印の行を消してよい。
+    */
+    const NORI_BOOT_DIAG_KEY = "norirun_boot_diag";   // ⚠️ js/setup.js の BOOT_DIAG_KEY と同じ名前
+    const NORI_BOOT_DIAG_MAX_LINES = 200;
+    const startMs = performance.now();
+    let answered = false;
+
+    function elapsedText() {
+        return Math.round(performance.now() - startMs) + "ms";
+    }
+
+    function recordDiag(text) {
+
+        try {
+
+            const now = new Date();
+            const clock = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ":" +
+                          String(now.getSeconds()).padStart(2, "0") + "." + String(now.getMilliseconds()).padStart(3, "0");
+
+            const list = JSON.parse(localStorage.getItem(NORI_BOOT_DIAG_KEY) || "[]");
+
+            list.push(clock + " c011 " + text);
+
+            while (list.length > NORI_BOOT_DIAG_MAX_LINES) { list.shift(); }
+
+            localStorage.setItem(NORI_BOOT_DIAG_KEY, JSON.stringify(list));
+
+        } catch (error) {
+            // 帳面が使えない時は何もしない
+        }
+
+    }
+
+    try {
+        const entry = performance.getEntriesByType("navigation")[0];
+        const standalone = !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+        recordDiag("==== c011 起動(v303。オープニング)==== " + (standalone ? "インストール版" : "ブラウザ版") +
+                   " / 開き方 " + (entry ? entry.type : "?") + " / " + navigator.userAgent);
+    } catch (error) {
+        recordDiag("==== c011 起動(v303。オープニング)====");
+    }
+
+    // オープニングを離れる時(c014・dbclr へ移る時)に、許可の答えがもう返っていたかを残します
+    window.addEventListener("pagehide", function () {
+        recordDiag("オープニングを離れます(" + elapsedText() + ")" + (answered ? "" : " / 許可の答えは、まだ返っていない"));
+    });
+
     function saveResult(state, detail) {
+
+        // 【開発用調査ログ】(v303)
+        recordDiag("書き置き = " + state + (detail ? "(" + detail + ")" : "") + "(" + elapsedText() + ")");
 
         try {
 
@@ -539,7 +593,7 @@ setTimeout(function () {
     // 前の起動の書き置きが残っていれば、先に消します
     try { sessionStorage.removeItem(NORI_EARLY_CHECK_KEY); } catch (error) { /* 何もしない */ }
 
-    if (!window.indexedDB) { return; }
+    if (!window.indexedDB) { recordDiag("indexedDB が無い"); return; }   // 【開発用調査ログ】(v303)の記録だけ足した
 
     /*
     版番号を付けずに開きます(今ある版のまま開く)。js/db.js の DB_VERSION を将来上げても、ここを直さずに済むためです
@@ -547,6 +601,9 @@ setTimeout(function () {
     DB がまだ無い時だけ、版 1 で作りかけになり onupgradeneeded が来ます → 下で取りやめます。
     */
     const request = indexedDB.open("NoriRunDB");
+
+    // 【開発用調査ログ】(v303)
+    recordDiag("DB を開きます(" + elapsedText() + ")");
 
     // DB がまだ無い(初めての起動)→ 作らずに取りやめる(上の【⚠️⚠️ DB を作らない】)
     request.onupgradeneeded = function () {
@@ -560,6 +617,9 @@ setTimeout(function () {
     request.onsuccess = function () {
 
         const db = request.result;
+
+        // 【開発用調査ログ】(v303)
+        recordDiag("DB を開けました(" + elapsedText() + ")");
 
         let tx = null;
 
@@ -598,15 +658,28 @@ setTimeout(function () {
                 saveResult("timeout");
             }, NORI_EARLY_CHECK_WAIT_MS);
 
+            // 【開発用調査ログ】(v303)
+            recordDiag("Musicフォルダ「" + root.root_name + "」に許可を尋ねます(" + elapsedText() + ")");
+
             Promise.resolve().then(function () {
                 return root.root_folder_handle.queryPermission({ mode: "read" });
             }).then(function (state) {
-                if (decided) { return; }
+                answered = true;   // 【開発用調査ログ】(v303)
+                if (decided) {
+                    // 【開発用調査ログ】(v303)1秒を過ぎてから返った答え(書き置きは変えない = v302 と同じ動き)
+                    recordDiag("1秒を過ぎてから返った許可の答え = " + state + "(" + elapsedText() + ")");
+                    return;
+                }
                 decided = true;
                 clearTimeout(timer);
                 saveResult(state);
             }).catch(function (error) {
-                if (decided) { return; }
+                answered = true;   // 【開発用調査ログ】(v303)
+                if (decided) {
+                    // 【開発用調査ログ】(v303)
+                    recordDiag("1秒を過ぎてから失敗で返った許可の答え = " + (error && error.name) + "(" + elapsedText() + ")");
+                    return;
+                }
                 decided = true;
                 clearTimeout(timer);
                 saveResult("error", error && error.name);
