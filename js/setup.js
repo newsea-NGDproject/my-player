@@ -374,7 +374,8 @@ async function saveAndNext() {
 document.getElementById('save-btn').onclick = saveAndNext;
 document.getElementById("folder-btn").onclick = handleFolderSetupButton;
 
-// (v302)許可が戻らない時の「フォルダを選び直す」(requestSavedMusicFolderPermissionAndNext がうまくいかなかった時だけ出る)
+// (v302)許可が戻らない時の「Musicフォルダを再設定」(v304 で「フォルダを選び直す」から名前を変えた)。
+// 許可の答えが返らない時("resetup")と、requestSavedMusicFolderPermissionAndNext がうまくいかなかった時だけ出る
 document.getElementById("folder-repick-btn").onclick = repickMusicFolderAndNext;
 
 
@@ -1154,8 +1155,11 @@ function startRouteA() {
 // 起動設定画面を表示する
 //
 // mode:
-//   "first" = 初回のMusicフォルダ登録
-//   "again" = 2回目以降の前回フォルダ再許可
+//   "first"   = 初回のMusicフォルダ登録
+//   "again"   = 2回目以降の前回フォルダ再許可
+//   "resetup" = (v304)許可の答えが返ってこない時。前回のフォルダの鍵では
+//               許可を取り直せないので、Musicフォルダを選び直してもらう
+//               (下の FOLDER_RESETUP_CHUNKS の説明)
 // --------------------------------------------------
 function showFolderSetupScreen(mode) {
 
@@ -1165,16 +1169,35 @@ function showFolderSetupScreen(mode) {
 
     folderSetupMode = mode || "first";
 
+    const screen = document.getElementById("folder-setup-screen");
+
     document.getElementById("init-screen").style.display = "none";
-    document.getElementById("folder-setup-screen").style.display = "flex";
+    screen.style.display = "flex";
 
     const title = document.getElementById("folder-setup-title");
     const message = document.getElementById("folder-setup-message");
     const button = document.getElementById("folder-btn");
     const box = document.querySelector("#folder-setup-screen .kaisetu-box");
 
-    // (v302)「フォルダを選び直す」と一言は、うまくいかなかった時だけ出します。開くたびに隠しておきます
+    // (v302)「Musicフォルダを再設定」と一言は、うまくいかなかった時だけ出します。開くたびに隠しておきます
     hideFolderRepick();
+
+    /*
+    (v304)"resetup" の時は、「前回設定を登録します」を隠して、一言と「Musicフォルダを再設定」だけを出します。
+    classList.toggle(名前, 真偽) は「真なら付ける・偽なら外す」命令です(見た目は c014.html の .folder-resetup)。
+    */
+    screen.classList.toggle("folder-resetup", mode === "resetup");
+    button.style.display = (mode === "resetup") ? "none" : "";
+
+    if (mode === "resetup") {
+
+        box.style.display = "none";
+
+        showFolderRepick(FOLDER_RESETUP_CHUNKS);
+
+        return;
+
+    }
 
     if (mode === "again") {
 
@@ -1276,11 +1299,26 @@ async function handleFolderSetupButton() {
 // せっかく取った許可が失われないようにしている。
 // --------------------------------------------------
 /*
-(v302)許可を頼んでから、この時間(ms)たっても答えが無ければ、「フォルダを選び直す」を出します。
+(v302)許可を頼んでから、この時間(ms)たっても答えが無ければ、「Musicフォルダを再設定」を出します(v304 で名前を変えた)。
 ⚠️ 待つのはやめません。許可の確認の画面が出ていて、竹弘が考えている途中かもしれないためです。
    後から「許可」が返ってきたら、その時にメインメニューへ進みます(requestSavedMusicFolderPermissionAndNext)。
 */
 const FOLDER_PERMISSION_REQUEST_HINT_MS = 10000;
+
+/*
+(v304)許可の答えが返ってこない時に出す一言(竹弘の文 2026-11-29。「意味の塊」ごとに分けてある。"\n" で改行)。
+
+【なぜこの時は「Musicフォルダを再設定」なのか(v303 の XPERIA の記録 2026-11-29)】
+    長く使っていなかった XPERIA では、前回のフォルダの鍵に「許可はある?」と尋ねても(queryPermission)、
+    「許可をください」と頼んでも(requestPermission。タップは有効・Chrome の確認の画面も出ない)、20秒以上
+    答えが返らなかった。曲のファイルの鍵も同じだった。
+    フォルダを選び直す(showDirectoryPicker)と、新しい鍵はすぐ「許可あり」になり、曲も鳴った(ノリ注入のデータも残った)。
+    → 答えが返らない時は「前回設定を登録します」を押しても何も起きないので、最初からこちらだけを出す。
+
+⚠️ 文言は竹弘が決めた(「お久しぶりです。Musicフォルダのアクセス権限が切れております。再承認宜しくお願い致します。」)。
+   変える時は竹弘に聞くこと。
+*/
+const FOLDER_RESETUP_CHUNKS = ["お久しぶりです。", "\n", "Musicフォルダの", "アクセス権限が", "切れております。", "\n", "再承認", "宜しくお願い致します。"];
 
 async function requestSavedMusicFolderPermissionAndNext() {
 
@@ -1318,12 +1356,13 @@ async function requestSavedMusicFolderPermissionAndNext() {
 
         if (answered) { return; }
 
-        console.error("Musicフォルダの許可を頼んで " + (FOLDER_PERMISSION_REQUEST_HINT_MS / 1000) + "秒たっても答えが返ってきません → 「フォルダを選び直す」を出しました");
+        console.error("Musicフォルダの許可を頼んで " + (FOLDER_PERMISSION_REQUEST_HINT_MS / 1000) + "秒たっても答えが返ってきません → 「Musicフォルダを再設定」を出しました");
 
         // 【開発用調査ログ】(v303)
-        recordBootDiag("「フォルダを選び直す」を出しました(頼んで " + (FOLDER_PERMISSION_REQUEST_HINT_MS / 1000) + "秒、答えが無い)");
+        recordBootDiag("「Musicフォルダを再設定」を出しました(頼んで " + (FOLDER_PERMISSION_REQUEST_HINT_MS / 1000) + "秒、答えが無い)");
 
-        showFolderRepick(["許可の確認が", "返ってきません。", "\n", "「フォルダを選び直す」で", "Music フォルダを選ぶと、", "ノリ注入のデータは", "そのままで使えます。"]);
+        // (v304)竹弘の文に揃えた
+        showFolderRepick(FOLDER_RESETUP_CHUNKS);
 
     }, FOLDER_PERMISSION_REQUEST_HINT_MS);
 
@@ -1346,7 +1385,8 @@ async function requestSavedMusicFolderPermissionAndNext() {
 
         console.error("Musicフォルダの許可を頼めませんでした :", error && error.name, error && error.message);
 
-        showFolderRepick(["許可を", "確かめられませんでした。", "\n", "「フォルダを選び直す」で", "Music フォルダを選ぶと、", "ノリ注入のデータは", "そのままで使えます。"]);
+        // (v304)竹弘の文に揃えた
+        showFolderRepick(FOLDER_RESETUP_CHUNKS);
 
         return;
 
@@ -1363,7 +1403,7 @@ async function requestSavedMusicFolderPermissionAndNext() {
     if (permission === "granted") {
 
         /*
-        ⚠️ 答えが遅れて返ってきた時、その間に「フォルダを選び直す」でメインメニューへ進んでいたら、
+        ⚠️ 答えが遅れて返ってきた時、その間に「Musicフォルダを再設定」でメインメニューへ進んでいたら、
            二重にメインメニューを出さないようにします(起動設定の画面がまだ出ている時だけ進む)。
         */
         if (isFolderSetupScreenShown()) {
@@ -1375,7 +1415,8 @@ async function requestSavedMusicFolderPermissionAndNext() {
 
     }
 
-    showFolderRepick(["許可されませんでした。", "\n", "もう一度押すか、", "「フォルダを選び直す」で", "Music フォルダを選んでください。"]);
+    // (v304)ボタンの名前を「Musicフォルダを再設定」に揃えた
+    showFolderRepick(["許可されませんでした。", "\n", "もう一度押すか、", "「Musicフォルダを再設定」を", "押してください。"]);
 
 }
 
@@ -1441,7 +1482,8 @@ function watchLateFolderPermission(queryPromise) {
         // 【開発用調査ログ】(v303)
         recordBootDiag("遅れて返ってきた許可の答え = " + state + "(起動から " + formatBootDiagMs(bootStartMs) + ")");
 
-        if (state === "granted" && isFolderSetupScreenShown() && folderSetupMode === "again") {
+        // (v304)「Musicフォルダを再設定」の画面("resetup")の時も、遅れて許可が返ったら進みます
+        if (state === "granted" && isFolderSetupScreenShown() && (folderSetupMode === "again" || folderSetupMode === "resetup")) {
 
             console.log("遅れて「許可あり」が返ってきたので、メインメニューへ進みます");
 
@@ -1463,6 +1505,30 @@ function watchLateFolderPermission(queryPromise) {
 }
 
 /**
+ * (v304)許可を尋ねた答えから、どちらの画面を出すかを決めます(決めるのはここ1か所)。
+ *
+ *     "timeout"(答えが返らない)・"error"(尋ねる命令がエラー) → "resetup"(竹弘の一言と「Musicフォルダを再設定」)
+ *     "prompt"・"denied"(切れていると答えが返った)            → "again"(「前回設定を登録します」)
+ *
+ * 理由は FOLDER_RESETUP_CHUNKS の説明(v303 の XPERIA では、答えが返らない時は頼んでも何も起きなかった)。
+ *
+ * @param  {string} state … 許可を尋ねた答え
+ * @return {string} "resetup" / "again"
+ */
+function chooseFolderSetupMode(state) {
+
+    return (state === "timeout" || state === "error") ? "resetup" : "again";
+
+}
+
+/** (v304)🐛 と記録に出す画面の名前 */
+function describeFolderSetupMode(mode) {
+
+    return (mode === "resetup") ? "「Musicフォルダを再設定」の画面" : "「前回設定を登録します」の画面";
+
+}
+
+/**
  * (v302)起動設定の画面(Musicフォルダの登録・前回設定の登録)が今出ているかを返します。
  */
 function isFolderSetupScreenShown() {
@@ -1473,7 +1539,8 @@ function isFolderSetupScreenShown() {
 }
 
 /**
- * (v302)「前回設定を登録します」の下に、一言と「フォルダを選び直す」のボタンを出します。
+ * (v302)「前回設定を登録します」の下に、一言と「Musicフォルダを再設定」のボタンを出します(v304 で名前を変えた。
+ * "resetup" の画面では「前回設定を登録します」は隠れていて、これだけが出る)。
  *
  * 文は「意味の塊」ごとの span に分けて入れます(竹弘の決まり「文言は意味の塊で改行」)。"\n" の所で改行します。
  *
@@ -1509,7 +1576,7 @@ function showFolderRepick(chunks) {
 }
 
 /**
- * (v302)一言と「フォルダを選び直す」を隠します(起動設定の画面を開いた時・頼み直す時)。
+ * (v302)一言と「Musicフォルダを再設定」を隠します(起動設定の画面を開いた時・頼み直す時)。
  */
 function hideFolderRepick() {
 
@@ -1522,7 +1589,7 @@ function hideFolderRepick() {
 }
 
 /**
- * (v302)「フォルダを選び直す」が押された時。
+ * (v302)「Musicフォルダを再設定」(v303 までの名前は「フォルダを選び直す」)が押された時。
  *
  * Musicフォルダを選び直してもらい、その鍵を保存し、登録済みの曲の鍵を新しいフォルダから見つけ直して
  * 差し替えてから(js/scanner.js の refreshTrackHandlesFromFolder)、メインメニューへ進みます。
@@ -1542,7 +1609,7 @@ async function repickMusicFolderAndNext() {
 
     // 【開発用調査ログ】(v303)
     const pickStartMs = performance.now();
-    recordBootDiag("「フォルダを選び直す」を押しました");
+    recordBootDiag("「Musicフォルダを再設定」を押しました");
 
     try {
 
@@ -1610,7 +1677,8 @@ async function repickMusicFolderAndNext() {
         // 【開発用調査ログ】(v303)
         recordBootDiag("…フォルダの選び直しに失敗しました : " + (error && error.name) + " " + (error && error.message));
 
-        showFolderRepick(["フォルダの選び直しに", "失敗しました。", "\n", "もう一度", "お試しください。"]);
+        // (v304)ボタンの名前に揃えた
+        showFolderRepick(["Musicフォルダの再設定に", "失敗しました。", "\n", "もう一度", "お試しください。"]);
 
     }
 
@@ -1723,6 +1791,12 @@ async function startRouteB() {
              遅れて「許可あり」が返ってきたら、ボタンを押さなくても自動でメインメニューへ進む(watchLateFolderPermission)
 
           許可が残っている人(ほとんど)は、今までどおりボタン無しですぐメインメニュー。白い画面で待つのは最大1秒。
+
+        【v304 で変えたこと(v303 の XPERIA の記録。FOLDER_RESETUP_CHUNKS の説明)】
+          答えが返らない(timeout)・尋ねる命令がエラーになった(error)時は、「前回設定を登録します」を押しても
+          何も起きなかったので、最初から竹弘の一言と「Musicフォルダを再設定」だけを出す("resetup")。
+          「切れている」と答えが返った時(prompt / denied)は、今までどおり「前回設定を登録します」
+          (押すと Chrome の「許可しますか?」が出る。Android の Chrome は、サイトのタブを全部閉じると許可が切れる作り)。
         */
         // 【開発用調査ログ】(v303)オープニングの書き置きを、読む(=消す)前にそのまま残します
         try {
@@ -1735,19 +1809,22 @@ async function startRouteB() {
 
         if (early && early.state !== "granted") {
 
+            const earlyMode = chooseFolderSetupMode(early.state);
+
             // 【開発用調査ログ】(v301)
-            logBootStage("⑥ フォルダの許可 = " + early.state + "(起動オープニングで確かめた)→ 「前回設定を登録します」の画面");
+            logBootStage("⑥ フォルダの許可 = " + early.state + "(起動オープニングで確かめた)→ " + describeFolderSetupMode(earlyMode));
 
             // 【開発用調査ログ】(v303)
-            recordBootDiag("フォルダの許可 = " + early.state + "(オープニングで確かめた)→ 「前回設定を登録します」の画面(起動から " + formatBootDiagMs(bootStartMs) + ")");
+            recordBootDiag("フォルダの許可 = " + early.state + "(オープニングで確かめた)→ " + describeFolderSetupMode(earlyMode) + "(起動から " + formatBootDiagMs(bootStartMs) + ")");
 
-            showFolderSetupScreen("again");
+            showFolderSetupScreen(earlyMode);
 
             // ⓒ 念のためもう一度尋ね、遅れて「許可あり」が返ってきたら自動で進みます
-            watchLateFolderPermission(dirHandle.queryPermission({ mode: "read" }));
+            // (v304)鍵が壊れていて尋ねる命令がその場でエラーを投げても、ここで止まらないように Promise.resolve().then で包む
+            watchLateFolderPermission(Promise.resolve().then(function () { return dirHandle.queryPermission({ mode: "read" }); }));
 
             // 【開発用調査ログ】(v303)曲の鍵も答えないかを、裏で調べます(調べるだけ)
-            probeTrackHandlesDiag("「前回設定を登録します」の画面");
+            probeTrackHandlesDiag(describeFolderSetupMode(earlyMode));
 
             return;
 
@@ -1756,13 +1833,23 @@ async function startRouteB() {
         // 【開発用調査ログ】(v303)
         const queryStartMs = performance.now();
 
-        const queryPromise = dirHandle.queryPermission({ mode: "read" });
+        // (v304)尋ねる命令がエラーになっても(鍵が壊れている)、白い画面で止めずに "error" として扱います
+        const queryPromise = Promise.resolve().then(function () { return dirHandle.queryPermission({ mode: "read" }); });
 
-        const permission = await raceFolderPermission(queryPromise, FOLDER_PERMISSION_QUERY_TIMEOUT_MS);
+        let permission = "";
+
+        try {
+            permission = await raceFolderPermission(queryPromise, FOLDER_PERMISSION_QUERY_TIMEOUT_MS);
+        } catch (error) {
+            console.error("Musicフォルダに許可を尋ねたら、エラーが返ってきました :", error && error.name, error && error.message);
+            permission = "error";
+        }
+
+        const mode = chooseFolderSetupMode(permission);
 
         // 【開発用調査ログ】(v301)
         logBootStage("⑥ フォルダの許可 = " + permission + (early ? "(起動オープニングでは granted)" : "") +
-                     (permission === "granted" ? " → メインメニュー" : " → 「前回設定を登録します」の画面"));
+                     (permission === "granted" ? " → メインメニュー" : " → " + describeFolderSetupMode(mode)));
 
         // 【開発用調査ログ】(v303)
         recordBootDiag("フォルダの許可 = " + permission + "(c014 で尋ねた・" + formatBootDiagMs(queryStartMs) + "。" +
@@ -1778,14 +1865,15 @@ async function startRouteB() {
         // 権限が切れている場合(答えが無い時も同じ)
         // ここでは requestPermission() は呼ばない
         // ユーザー操作が必要なので、2回目以降用の起動設定画面を表示する
-        showFolderSetupScreen("again");
+        // (v304)答えが無い・エラーの時は「Musicフォルダを再設定」の画面(chooseFolderSetupMode)
+        showFolderSetupScreen(mode);
 
         // 【開発用調査ログ】(v303)曲の鍵も答えないかを、裏で調べます(調べるだけ)
-        probeTrackHandlesDiag("「前回設定を登録します」の画面");
+        probeTrackHandlesDiag(describeFolderSetupMode(mode));
 
         if (permission === "timeout") {
 
-            console.error("Musicフォルダに許可を尋ねたら、" + (FOLDER_PERMISSION_QUERY_TIMEOUT_MS / 1000) + "秒たっても答えが返ってきません → 「前回設定を登録します」の画面を出しました(答えは待ち続けます)");
+            console.error("Musicフォルダに許可を尋ねたら、" + (FOLDER_PERMISSION_QUERY_TIMEOUT_MS / 1000) + "秒たっても答えが返ってきません → 「Musicフォルダを再設定」の画面を出しました(答えは待ち続けます)");
 
             // ⓒ 遅れて「許可あり」が返ってきたら、自動でメインメニューへ
             watchLateFolderPermission(queryPromise);
