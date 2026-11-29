@@ -374,6 +374,9 @@ async function saveAndNext() {
 document.getElementById('save-btn').onclick = saveAndNext;
 document.getElementById("folder-btn").onclick = handleFolderSetupButton;
 
+// (v302)許可が戻らない時の「フォルダを選び直す」(requestSavedMusicFolderPermissionAndNext がうまくいかなかった時だけ出る)
+document.getElementById("folder-repick-btn").onclick = repickMusicFolderAndNext;
+
 
 // ==========================================================
 // マイピッチ設定(メインメニューから開く / v145)
@@ -875,6 +878,9 @@ function showFolderSetupScreen(mode) {
     const button = document.getElementById("folder-btn");
     const box = document.querySelector("#folder-setup-screen .kaisetu-box");
 
+    // (v302)「フォルダを選び直す」と一言は、うまくいかなかった時だけ出します。開くたびに隠しておきます
+    hideFolderRepick();
+
     if (mode === "again") {
 
         box.style.display = "none";
@@ -974,25 +980,298 @@ async function handleFolderSetupButton() {
 // 切り替えるようになった。移動しないことで、
 // せっかく取った許可が失われないようにしている。
 // --------------------------------------------------
+/*
+(v302)許可を頼んでから、この時間(ms)たっても答えが無ければ、「フォルダを選び直す」を出します。
+⚠️ 待つのはやめません。許可の確認の画面が出ていて、竹弘が考えている途中かもしれないためです。
+   後から「許可」が返ってきたら、その時にメインメニューへ進みます(requestSavedMusicFolderPermissionAndNext)。
+*/
+const FOLDER_PERMISSION_REQUEST_HINT_MS = 10000;
+
 async function requestSavedMusicFolderPermissionAndNext() {
+
+    hideFolderRepick();
 
     const rootData = await getMusicFolderRoot();
 
+    if (!rootData || !rootData.root_folder_handle) {
+        showFolderSetupScreen("first");
+        return;
+    }
+
     const dirHandle = rootData.root_folder_handle;
 
-    let permission =
-        await dirHandle.queryPermission({ mode: "read" });
+    /*
+    ---- (v302)尋ねずに、いきなり「許可をください」と頼みます ----
 
-    if (permission !== "granted") {
+    v301 までは、まず queryPermission で尋ねて、許可が無ければ requestPermission で頼んでいました。
+    ところが、尋ねる命令の答えが返ってこない端末がある(js/scanner.js の queryFolderPermissionWithin の説明)ので、
+    尋ねた所で止まり、ボタンを押しても何も起きませんでした。
+    requestPermission は、許可がすでにあれば確認の画面を出さずにすぐ "granted" を返すので、尋ねる必要がありません。
 
-        permission =
-            await dirHandle.requestPermission({ mode: "read" });
+    ⚠️ requestPermission は、画面をタップした直後(この関数は「前回設定を登録します」のボタンから呼ばれる)
+       にしか呼べない決まりです。間に入るのは DB を読む一瞬だけなので、間に合います。
+    */
+    console.log("Musicフォルダの許可を頼みます(requestPermission)");
+
+    let answered = false;
+
+    const hintTimer = setTimeout(function () {
+
+        if (answered) { return; }
+
+        console.error("Musicフォルダの許可を頼んで " + (FOLDER_PERMISSION_REQUEST_HINT_MS / 1000) + "秒たっても答えが返ってきません → 「フォルダを選び直す」を出しました");
+
+        showFolderRepick(["許可の確認が", "返ってきません。", "\n", "「フォルダを選び直す」で", "Music フォルダを選ぶと、", "ノリ注入のデータは", "そのままで使えます。"]);
+
+    }, FOLDER_PERMISSION_REQUEST_HINT_MS);
+
+    let permission = "";
+
+    try {
+
+        permission = await dirHandle.requestPermission({ mode: "read" });
+
+    } catch (error) {
+
+        answered = true;
+        clearTimeout(hintTimer);
+
+        console.error("Musicフォルダの許可を頼めませんでした :", error && error.name, error && error.message);
+
+        showFolderRepick(["許可を", "確かめられませんでした。", "\n", "「フォルダを選び直す」で", "Music フォルダを選ぶと、", "ノリ注入のデータは", "そのままで使えます。"]);
+
+        return;
 
     }
 
+    answered = true;
+    clearTimeout(hintTimer);
+
+    console.log("Musicフォルダの許可の答え :", permission);
+
     if (permission === "granted") {
 
+        /*
+        ⚠️ 答えが遅れて返ってきた時、その間に「フォルダを選び直す」でメインメニューへ進んでいたら、
+           二重にメインメニューを出さないようにします(起動設定の画面がまだ出ている時だけ進む)。
+        */
+        if (isFolderSetupScreenShown()) { showMainMenu(); }
+
+        return;
+
+    }
+
+    showFolderRepick(["許可されませんでした。", "\n", "もう一度押すか、", "「フォルダを選び直す」で", "Music フォルダを選んでください。"]);
+
+}
+
+/*
+(v302)起動オープニング(c011.html)が、裏で確かめた Musicフォルダの許可を置いておく場所の名前です。
+⚠️ c011.html の同じ名前(NORI_EARLY_CHECK_KEY)と必ず同じにすること(片方だけ変えると、結果が届かない)。
+
+sessionStorage は「このタブを閉じるまで残る、小さな書き置き」です。ページを移っても(c011 → c014)残ります。
+*/
+const EARLY_FOLDER_CHECK_KEY = "norirun_folder_permission_early";
+
+/*
+(v302)起動オープニングの結果を使ってよい古さ(ms)。これより古い結果は使わず、ここで確かめ直します。
+オープニングから c014 まではふつう数秒(開発中は DBCLR の画面で止まることがあるので、少し長めに)。
+*/
+const EARLY_FOLDER_CHECK_FRESH_MS = 60000;
+
+/**
+ * (v302)起動オープニング(c011.html)が確かめた許可の結果を読みます。読んだら消します
+ * (この画面を読み込み直した時に、古い結果を使わないため)。
+ *
+ * @return {Object|null} { state:"granted" | "prompt" | "denied" | "timeout" | "error" , at:時刻 }。
+ *                       無い・古い・許可の結果でない(DB が無い・初期設定前 など)時は null
+ */
+function readEarlyFolderPermissionCheck() {
+
+    let saved = null;
+
+    try {
+
+        const text = sessionStorage.getItem(EARLY_FOLDER_CHECK_KEY);
+
+        sessionStorage.removeItem(EARLY_FOLDER_CHECK_KEY);
+
+        saved = text ? JSON.parse(text) : null;
+
+    } catch (error) {
+
+        return null;
+
+    }
+
+    if (!saved || typeof saved.at !== "number" || Date.now() - saved.at > EARLY_FOLDER_CHECK_FRESH_MS) { return null; }
+
+    const known = ["granted", "prompt", "denied", "timeout", "error"];
+
+    return (known.indexOf(saved.state) >= 0) ? saved : null;
+
+}
+
+/**
+ * (v302)許可を尋ねた答えを、遅れてでも待ちます。「許可あり」が返ってきて、まだ「前回設定を登録します」の
+ * 画面が出ていたら、ボタンを押さなくても自動でメインメニューへ進みます(startRouteB の ⓒ)。
+ *
+ * @param {Promise<string>} queryPromise … queryPermission の答えの約束
+ */
+function watchLateFolderPermission(queryPromise) {
+
+    queryPromise.then(function (state) {
+
+        console.log("Musicフォルダの許可の答えが、遅れて返ってきました :", state);
+
+        if (state === "granted" && isFolderSetupScreenShown() && folderSetupMode === "again") {
+
+            console.log("遅れて「許可あり」が返ってきたので、メインメニューへ進みます");
+
+            showMainMenu();
+
+        }
+
+    }).catch(function (error) {
+
+        console.error("Musicフォルダの許可の答えが、遅れて失敗で返ってきました :", error && error.name, error && error.message);
+
+    });
+
+}
+
+/**
+ * (v302)起動設定の画面(Musicフォルダの登録・前回設定の登録)が今出ているかを返します。
+ */
+function isFolderSetupScreenShown() {
+
+    return document.getElementById("setup-screen").style.display === "block" &&
+           document.getElementById("folder-setup-screen").style.display === "flex";
+
+}
+
+/**
+ * (v302)「前回設定を登録します」の下に、一言と「フォルダを選び直す」のボタンを出します。
+ *
+ * 文は「意味の塊」ごとの span に分けて入れます(竹弘の決まり「文言は意味の塊で改行」)。"\n" の所で改行します。
+ *
+ * @param {string[]} chunks … 塊の並び
+ */
+function showFolderRepick(chunks) {
+
+    const note = document.getElementById("folder-again-note");
+    const button = document.getElementById("folder-repick-btn");
+
+    if (!note || !button) { return; }
+
+    note.textContent = "";
+
+    for (const chunk of chunks) {
+
+        if (chunk === "\n") {
+            note.appendChild(document.createElement("br"));
+            continue;
+        }
+
+        const span = document.createElement("span");
+        span.className = "text-chunk";
+        span.textContent = chunk;
+
+        note.appendChild(span);
+
+    }
+
+    note.style.display = "block";
+    button.style.display = "inline-block";
+
+}
+
+/**
+ * (v302)一言と「フォルダを選び直す」を隠します(起動設定の画面を開いた時・頼み直す時)。
+ */
+function hideFolderRepick() {
+
+    const note = document.getElementById("folder-again-note");
+    const button = document.getElementById("folder-repick-btn");
+
+    if (note) { note.style.display = "none"; }
+    if (button) { button.style.display = "none"; }
+
+}
+
+/**
+ * (v302)「フォルダを選び直す」が押された時。
+ *
+ * Musicフォルダを選び直してもらい、その鍵を保存し、登録済みの曲の鍵を新しいフォルダから見つけ直して
+ * 差し替えてから(js/scanner.js の refreshTrackHandlesFromFolder)、メインメニューへ進みます。
+ *
+ * ⚠️ DB を消しません。ノリ注入のデータ・お気に入り・並び順などは、そのまま残ります(DBCLR をしないで済む)。
+ * ⚠️ showDirectoryPicker(フォルダを選ぶ画面)も、タップした直後にしか呼べない決まりです。
+ *    だから、この関数ではいちばん最初に呼びます(その前に await を入れない)。
+ */
+async function repickMusicFolderAndNext() {
+
+    if (!window.showDirectoryPicker) {
+        alert("このブラウザはフォルダ選択に対応していません。");
+        return;
+    }
+
+    let dirHandle = null;
+
+    try {
+
+        dirHandle = await window.showDirectoryPicker({ mode: "read" });
+
+    } catch (error) {
+
+        // フォルダを選ぶ画面で「戻る」を押した時など(AbortError)。何もしません(もう一度押せる)
+        console.log("Musicフォルダの選び直しをやめました :", error && error.name);
+
+        return;
+
+    }
+
+    showFolderRepick(["曲を", "見つけ直しています…"]);
+
+    document.getElementById("folder-repick-btn").style.display = "none";
+
+    try {
+
+        // ---- 新しいフォルダの鍵を保存します(初回の登録 registerMusicFolderAndNext と同じ形)----
+        const db = await openNoriRunDB();
+
+        await new Promise(function (resolve, reject) {
+
+            const tx = db.transaction("folder_roots", "readwrite");
+
+            tx.objectStore("folder_roots").put({
+                folder_roots_id: "root_music",
+                root_name: dirHandle.name,
+                root_folder_handle: dirHandle
+            });
+
+            tx.oncomplete = function () { db.close(); resolve(); };
+            tx.onerror = function () { db.close(); reject(tx.error); };
+
+        });
+
+        // ---- 登録済みの曲の鍵を、新しいフォルダから見つけ直して差し替えます ----
+        const result = await refreshTrackHandlesFromFolder(dirHandle);
+
+        console.log(
+            "Musicフォルダを選び直しました : " + dirHandle.name +
+            " / フォルダの中の曲 " + result.found + " 曲" +
+            " / 鍵を差し替えた " + result.updated + " 曲" +
+            " / 見つからなかった " + result.missing + " 曲(データは残したまま)"
+        );
+
         showMainMenu();
+
+    } catch (error) {
+
+        console.error("Musicフォルダの選び直しに失敗しました :", error && error.name, error && error.message);
+
+        showFolderRepick(["フォルダの選び直しに", "失敗しました。", "\n", "もう一度", "お試しください。"]);
 
     }
 
@@ -1086,11 +1365,49 @@ async function startRouteB() {
         // 【開発用調査ログ】(v301)
         logBootStage("⑤ Musicフォルダの登録 = あり(" + rootData.root_name + ")。許可を確かめます");
 
-        // 保存済みフォルダの現在の権限状態を確認する
-        const permission = await dirHandle.queryPermission({ mode: "read" });
+        /*
+        ---- 保存済みフォルダの現在の権限状態を確認する(v302 で作り直した)----
+
+        【起きたこと】v301 の起動の見張りで、XPERIA では queryPermission(許可はある?)の答えが返ってこないと分かった
+        (js/scanner.js の queryFolderPermissionWithin の説明)。v301 まではここで止まり、真っ白のまま起動しなかった。
+        v77 から用意してあった「前回設定を登録します」の画面は「切れている」と答えが返った時に出す作りだったので、
+        答えが返らない時はそこまでたどり着けなかった。
+
+        【竹弘と決めた形(2026-11-29「Aにします」+「c011.htmlの中で1秒を待つ形に」)】
+
+          ⓐ 起動オープニング(c011.html)の裏で、先に許可を確かめておく(1秒まで待つ)。
+             結果は sessionStorage に置いてあるので、ここで読む(readEarlyFolderPermissionCheck)。
+             「切れている」「答えが無い」と分かっていれば、待たずにすぐ「前回設定を登録します」の画面を出す
+          ⓑ オープニングを通らずにこの画面が開いた時(タブを開き直した・読み込み直した時)や、オープニングでは
+             「許可あり」だった時は、ここでもう一度確かめる。答えを待つのは1秒まで(FOLDER_PERMISSION_QUERY_TIMEOUT_MS)
+          ⓒ 1秒で答えが無い時は「前回設定を登録します」の画面を出し、その後も答えを待ち続ける。
+             遅れて「許可あり」が返ってきたら、ボタンを押さなくても自動でメインメニューへ進む(watchLateFolderPermission)
+
+          許可が残っている人(ほとんど)は、今までどおりボタン無しですぐメインメニュー。白い画面で待つのは最大1秒。
+        */
+        const early = readEarlyFolderPermissionCheck();
+
+        if (early && early.state !== "granted") {
+
+            // 【開発用調査ログ】(v301)
+            logBootStage("⑥ フォルダの許可 = " + early.state + "(起動オープニングで確かめた)→ 「前回設定を登録します」の画面");
+
+            showFolderSetupScreen("again");
+
+            // ⓒ 念のためもう一度尋ね、遅れて「許可あり」が返ってきたら自動で進みます
+            watchLateFolderPermission(dirHandle.queryPermission({ mode: "read" }));
+
+            return;
+
+        }
+
+        const queryPromise = dirHandle.queryPermission({ mode: "read" });
+
+        const permission = await raceFolderPermission(queryPromise, FOLDER_PERMISSION_QUERY_TIMEOUT_MS);
 
         // 【開発用調査ログ】(v301)
-        logBootStage("⑥ フォルダの許可 = " + permission + (permission === "granted" ? " → メインメニュー" : " → 「前回設定を登録します」の画面"));
+        logBootStage("⑥ フォルダの許可 = " + permission + (early ? "(起動オープニングでは granted)" : "") +
+                     (permission === "granted" ? " → メインメニュー" : " → 「前回設定を登録します」の画面"));
 
         // 権限が残っている場合は、そのままメインメニューへ進む
         if (permission === "granted") {
@@ -1098,10 +1415,19 @@ async function startRouteB() {
             return;
         }
 
-        // 権限が切れている場合
+        // 権限が切れている場合(答えが無い時も同じ)
         // ここでは requestPermission() は呼ばない
         // ユーザー操作が必要なので、2回目以降用の起動設定画面を表示する
         showFolderSetupScreen("again");
+
+        if (permission === "timeout") {
+
+            console.error("Musicフォルダに許可を尋ねたら、" + (FOLDER_PERMISSION_QUERY_TIMEOUT_MS / 1000) + "秒たっても答えが返ってきません → 「前回設定を登録します」の画面を出しました(答えは待ち続けます)");
+
+            // ⓒ 遅れて「許可あり」が返ってきたら、自動でメインメニューへ
+            watchLateFolderPermission(queryPromise);
+
+        }
 
     } catch (error) {
 

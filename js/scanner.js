@@ -190,6 +190,153 @@ async function* scanFolderRecursively(dirHandle){
 
 }
 
+// ==========================================================
+// (v302)許可を尋ねる時の見張り
+// ==========================================================
+/*
+竹弘の報告(2026-11-29):v278 のまま長く使っていなかった XPERIA・S20 を v300 にすると、真っ白のまま起動しない。
+v301 の起動の見張りで、Musicフォルダの鍵に「読む許可はある?」と尋ねる命令(queryPermission)の答えが、
+いつまでたっても返ってこないと分かった(成功もエラーも返らない。DB は正しく読めていた)。
+長く使っていなかった端末で、Chrome がそのフォルダの許可の状態を答えられなくなっている見込み。
+
+→ 尋ねる時は、FOLDER_PERMISSION_QUERY_TIMEOUT_MS だけ待って、答えが無ければ "timeout" を返します。
+  呼ぶ側は「許可が切れている時」と同じに扱います(起動では「前回設定を登録します」の画面を出す)。
+  白い画面のまま止まらないためです。
+
+⚠️ queryPermission そのものは止められません(Chrome の中で待ったまま)。答えを待つのをやめるだけです。
+⚠️ 許可がある端末では、ふつう 0.01〜0.04秒で "granted" が返ります(v301 の実機)。竹弘と決めた1秒
+   (2026-11-29「A」)で十分で、起動直後のスマホが重い時に少し遅れても、ボタンの画面がチラッと出ません。
+⚠️ 起動の時は、起動オープニング(c011.html)の裏でも先に1秒まで確かめています(js/setup.js の startRouteB の ⓐ)。
+*/
+const FOLDER_PERMISSION_QUERY_TIMEOUT_MS = 1000;
+
+/**
+ * 許可を尋ねた答えの約束(queryPermission が返す Promise)を、決めた時間だけ待ちます。
+ * 答えが無ければ "timeout" を返します(約束そのものは捨てないので、呼ぶ側は後から答えを待ち続けることもできる。
+ * js/setup.js の watchLateFolderPermission)。
+ *
+ * Promise.race は「先に終わった方の答えを使う」命令です。尋ねる約束と、決めた時間で "timeout" を返す
+ * タイマーを競争させます。
+ *
+ * @param  {Promise<string>} queryPromise … queryPermission の答えの約束
+ * @param  {number}          timeoutMs    … 待つ時間(ms)
+ * @return {Promise<string>} "granted" / "prompt" / "denied" / "timeout"
+ */
+async function raceFolderPermission(queryPromise,timeoutMs){
+
+    let timer = 0;
+
+    const timeout = new Promise(function(resolve){
+        timer = setTimeout(function(){ resolve("timeout"); },timeoutMs);
+    });
+
+    try{
+
+        return await Promise.race([queryPromise,timeout]);
+
+    }
+    finally{
+
+        // finally は「成功しても失敗しても、最後に必ず通る所」です。タイマーを片付けます
+        clearTimeout(timer);
+
+    }
+
+}
+
+/**
+ * フォルダ(やファイル)の鍵に「読む許可はある?」と尋ねます。答えが無ければ待つのをやめます(上の説明)。
+ *
+ * @param  {FileSystemHandle} handle    … 鍵
+ * @param  {number}           timeoutMs … 待つ時間(ms)
+ * @return {Promise<string>} "granted" / "prompt" / "denied" / "timeout"
+ */
+async function queryFolderPermissionWithin(handle,timeoutMs){
+
+    return raceFolderPermission(handle.queryPermission({mode:"read"}),timeoutMs);
+
+}
+
+/**
+ * (v302)Musicフォルダを選び直した時に、登録済みの曲の「ファイルの鍵」を、新しいフォルダの中から
+ * ファイル名で見つけ直して差し替えます。
+ *
+ * 【なぜ要るのか】
+ *
+ *     曲ごとの DB(music_library)には、そのファイルを開くための鍵(file_handle)が入っています。
+ *     フォルダの許可が戻らなくなった時に「フォルダを選び直す」と、フォルダの鍵は新しくなりますが、
+ *     曲ごとの鍵は古いままです。古い鍵では、曲を開けないことがあります。
+ *     そこで、選び直したフォルダの中を1回だけ探して、同じファイル名の曲の鍵を新しいものに差し替えます。
+ *
+ *     ⚠️ 差し替えるのは鍵だけです。ノリ注入のデータ・お気に入り・再生回数・ジャケなど、
+ *        ほかの項目は1つも変えません(DBCLR をしないで済むようにするための仕組み)。
+ *     ⚠️ 同じ名前のファイルがいくつかある時は、最初に見つかった方を使います(スキャンと同じ決まり。
+ *        scanAndRegisterNewTracks の「違うサブフォルダに同じ名前の曲があった場合」)。
+ *     ⚠️ 新しいフォルダに見つからなかった曲は、そのまま残します(消さない)。
+ *
+ * @param  {FileSystemDirectoryHandle} folderHandle … 選び直したフォルダの鍵
+ * @return {Promise<Object>} { found:フォルダの中の音楽ファイルの数, updated:鍵を差し替えた曲の数, missing:見つからなかった曲の数 }
+ */
+async function refreshTrackHandlesFromFolder(folderHandle){
+
+    const found = new Map();
+
+    for await(const fileEntry of scanFolderRecursively(folderHandle)){
+
+        if(!isAudioFile(fileEntry.name)){ continue; }
+
+        if(found.has(fileEntry.name)){ continue; }
+
+        found.set(fileEntry.name,fileEntry);
+
+    }
+
+    const tracks = await idbGetAll(STORE_MUSIC);
+
+    let updated = 0;
+    let missing = 0;
+
+    /*
+    何百曲も書き直すので、1つの取引(トランザクション)にまとめます。
+    1曲ずつ idbPut すると、そのたびに DB を開け閉めして遅くなるためです。
+    */
+    const db = await openNoriRunDB();
+
+    await new Promise(function(resolve,reject){
+
+        const tx = db.transaction(STORE_MUSIC,"readwrite");
+        const store = tx.objectStore(STORE_MUSIC);
+
+        for(const track of tracks){
+
+            const handle = found.get(track.file_name);
+
+            if(handle){
+
+                track.file_handle = handle;
+
+                store.put(track);
+
+                updated++;
+
+            }
+            else{
+
+                missing++;
+
+            }
+
+        }
+
+        tx.oncomplete = function(){ db.close(); resolve(); };
+        tx.onerror    = function(){ db.close(); reject(tx.error); };
+
+    });
+
+    return { found:found.size, updated:updated, missing:missing };
+
+}
+
 /**
  * track_id(曲を見分けるための番号)を作ります。
  *
@@ -259,7 +406,16 @@ async function scanAndRegisterNewTracks(){
     送り出しているので、ここは "granted" になっているはずです。
     そうでなかった場合の保険としてこの確認を置いています。
     */
-    const permission = await folderHandle.queryPermission({mode:"read"});
+    /*
+    (v302)答えが返ってこない端末があるので、FOLDER_PERMISSION_QUERY_TIMEOUT_MS で待つのをやめます
+    (上の queryFolderPermissionWithin の説明)。"timeout" は「許可が無い」と同じに扱い、警告ランプの
+    「タップして許可」で取り直してもらいます(js/main.js の requestFolderPermissionAgain)。
+    */
+    const permission = await queryFolderPermissionWithin(folderHandle,FOLDER_PERMISSION_QUERY_TIMEOUT_MS);
+
+    if(permission === "timeout"){
+        console.error("Musicフォルダに許可を尋ねたら、" + (FOLDER_PERMISSION_QUERY_TIMEOUT_MS / 1000) + "秒たっても答えが返ってきません(許可が無い時と同じに扱います)");
+    }
 
     if(permission !== "granted"){
 
