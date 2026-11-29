@@ -476,7 +476,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- ブラウザタイトル -->
     <title>
 
-        (v297)ノリRun
+        (v298)ノリRun
         メインメニュー
 
     </title>
@@ -2592,6 +2592,224 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             border-color:var(--main-blue);
             background:rgba(var(--theme-rgb),0.10);
             box-shadow:0 4px 16px rgba(var(--theme-rgb),0.4);
+        }
+
+        /* ======================================================
+           (v298)ノリ注入データの受け渡し(QR)。js/nori-share.js
+        ====================================================== */
+        /*
+        ノリ注入ボタンを長押しした時に、上に開く「QR」の入れ物です。
+        🐇 の #jump-menu と同じ作りです(画面全体を覆うが、指は受け付けない。くわしくはあちらのコメント)。
+        */
+        #nori-share-menu{
+            position:fixed;
+            top:0;
+            right:0;
+            bottom:0;
+            left:0;
+            z-index:3000;
+            pointer-events:none;
+        }
+
+        /*
+        「QR」のボタン。見た目は 🐇 の行き先のボタン(.jump-option)と同じ数字にそろえています
+        (同じ「指を置いて滑らせる」仲間だと分かるように)。位置は js/nori-share.js が決めます。
+        文字は絵文字ではなく「QR」の2文字なので、少し小さめの字にしています。
+        */
+        .nori-share-option{
+            position:fixed;
+
+            display:flex;
+            align-items:center;
+            justify-content:center;
+
+            width:40px;
+            height:40px;
+            padding:0;
+
+            border:1px solid var(--border-color);
+            border-radius:10px;
+            background:#ffffff;
+            box-shadow:0 4px 12px rgba(0,0,0,0.18);
+
+            font-size:0.95rem;
+            font-weight:bold;
+            color:var(--text-main);
+            line-height:1;
+            box-sizing:border-box;
+        }
+
+        /* 指が乗っている時。🐇 の .jump-option.jump-active と同じ配色 */
+        .nori-share-option.nori-share-active{
+            color:var(--main-blue);
+            border-color:var(--main-blue);
+            background:rgba(var(--theme-rgb),0.10);
+            box-shadow:0 4px 16px rgba(var(--theme-rgb),0.4);
+        }
+
+        /*
+        長押しでメニューが開いている間のノリ注入ボタン(押しっぱなしの見た目)。
+        :active(押している間)と同じ色です。メニューが開くと指が離れたように見えないよう、続けて付けます。
+        */
+        .norinori-btn.nori-share-pressing{
+            background:#e5e5ea;
+        }
+
+        /*
+        QR の画面。特大表示(#jacket-panel)と同じく、薄い幕で下の画面が透けて見えます。
+        ⚠️ 中の部品は position:absolute で、js/nori-share.js が画面の場所(px)を入れます
+           (QR の枠 = 上半分のカードの真ん中 / 曲名 = 操作パネルの段 / ボタン = 曲一覧のいちばん上の行の欄)。
+           基準はこの幕(position:fixed で画面の左上が 0,0)なので、測った場所をそのまま入れられます。
+        ⚠️ 覆う指定(position:fixed・inset・z-index)を書き忘れると、開いても何も見えません(v177 の事故)。
+        */
+        #nori-share-panel{
+            position:fixed;
+            top:0;
+            right:0;
+            bottom:0;
+            left:0;
+            z-index:2000;
+
+            background:rgba(0,0,0,0.55);
+        }
+
+        /*
+        🕺ノリノリRun の時、縁取りとボタンを暁色にします(特大表示の #app.norirun-mode ~ #jacket-panel と同じ受け渡し。
+        くわしくはあちらのコメント)。⚠️ そのため #nori-share-panel は HTML で #app より後ろに置いています。
+        */
+        #app.norirun-mode ~ #nori-share-panel{
+            --theme-color:var(--theme-color-other);
+            --theme-rgb:var(--theme-rgb-other);
+        }
+
+        /*
+        QR の枠。見た目は特大表示のジャケの枠(#jacket-big)と同じです(縁取り 3px・角丸 10px・影)。
+        ⚠️ 縁取りの太さを変えたら、js/nori-share.js の NORI_SHARE_FRAME_BORDER_PX も一緒に。
+        ⚠️ 背景は白です。QR は「白地に黒」で読むものなので、枠の中は必ず白にします
+           (QR の画像の外側の、半端に余った細い部分も白く見えます)。
+        */
+        #nori-share-frame{
+            position:absolute;
+            box-sizing:border-box;
+
+            display:flex;
+            align-items:center;
+            justify-content:center;
+
+            border:3px solid var(--theme-color);
+            border-radius:10px;
+            overflow:hidden;
+
+            background:#ffffff;
+            box-shadow:0 10px 30px rgba(0,0,0,0.55);
+        }
+
+        /*
+        QR の絵。大きさは js/nori-share.js が、1目が画面の点の整数倍になるように入れます(drawNoriShareQr)。
+        image-rendering:pixelated … 万一ブラウザが拡大・縮小しても、目の境目をぼかさずに描く指定です。
+        */
+        #nori-share-canvas{
+            display:block;
+            image-rendering:pixelated;
+        }
+
+        /* ノリ注入のデータがそろっていない曲の時の一言(QR の代わりに枠の中に出す) */
+        .nori-share-message{
+            margin:0;
+            padding:16px;
+
+            color:var(--text-main);
+            font-size:0.9rem;
+            line-height:1.6;
+            text-align:center;
+        }
+
+        /* 文言は意味の塊で折り返します(手本は .exclude-box .text-chunk) */
+        #nori-share-panel .text-chunk{
+            display:inline-block;
+        }
+
+        /*
+        曲名・アーティストの2行。特大表示(#jacket-big-names)と同じ場所・同じ字の大きさ・同じ色です。
+        長い名前は「…」で切ります(特大表示と違い、ここでは流しません。QR の画面は、どの曲かが分かれば足りるため)。
+        */
+        #nori-share-names{
+            position:absolute;
+            box-sizing:border-box;
+
+            display:flex;
+            flex-direction:column;
+            align-items:center;
+            justify-content:center;
+
+            padding:0 12px;
+        }
+
+        #nori-share-title,
+        #nori-share-artist{
+            max-width:100%;
+            text-align:center;
+
+            overflow:hidden;
+            white-space:nowrap;
+            text-overflow:ellipsis;
+
+            line-height:1.2;
+        }
+
+        #nori-share-title{
+            color:#fff;
+            font-size:1.05rem;
+            font-weight:700;
+        }
+
+        #nori-share-artist{
+            color:rgba(255,255,255,0.78);
+            font-size:0.9rem;
+            margin-top:2px;
+        }
+
+        /*
+        ボタンの行(段1 は ✕ だけ。段2 で 📷 を足す)。特大表示のボタンの行と同じ置き方・同じ見た目です
+        (曲一覧のいちばん上の行の欄の真ん中。正方形・縁取りはテーマの色)。
+        大きさは js/nori-share.js が --nori-share-btn-size で渡します(特大表示と同じ決め方)。
+        */
+        #nori-share-buttons{
+            position:absolute;
+            box-sizing:border-box;
+
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            gap:8px;
+        }
+
+        #nori-share-buttons button{
+            flex:0 0 auto;
+
+            box-sizing:border-box;
+            width:var(--nori-share-btn-size,48px);
+            aspect-ratio:1 / 1;
+
+            display:flex;
+            align-items:center;
+            justify-content:center;
+
+            padding:0;
+
+            background:var(--card-bg);
+            border:2px solid var(--theme-color);
+            border-radius:10px;
+
+            color:var(--text-main);
+            font-size:calc(var(--nori-share-btn-size,48px) * 0.58);
+            line-height:1;
+
+            cursor:pointer;
+        }
+
+        #nori-share-buttons button:active{
+            filter:brightness(0.9);
         }
 
         /*
@@ -9263,6 +9481,51 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 <input type="file" id="jacket-myfile-input" accept="image/*" style="display:none;">
 
 <!-- ================================================================
+ (v298)ノリ注入データの受け渡し(QR)。js/nori-share.js
+
+ 曲一覧のノリ注入ボタン(🕺)を長押しすると、上に「QR」が開きます(#nori-share-menu)。
+ 指を「QR」へ滑らせて離すと、特大表示と同じ場所にその曲の QR が出ます(#nori-share-panel)。
+ くわしくは js/nori-share.js の頭のコメント。
+
+ ⚠️ ボタンの名前は「QR」です。「QRコード」はデンソーウェーブの登録商標で、商品名・サービス名に入れるのは
+    控えてほしいと公式の FAQ にあるためです(登録商標の一文は「📜 ライセンス」の商標の欄)。
+ ⚠️ #nori-share-panel は #app より後ろに置きます(暁色の受け渡し #app.norirun-mode ~ #nori-share-panel のため)。
+================================================================ -->
+<div id="nori-share-menu" style="display:none;">
+
+    <!-- tabindex="-1" … 指で滑らせて選ぶボタンなので、キーボードの移動では止まらないようにします -->
+    <button type="button" class="nori-share-option" id="nori-share-option-qr" tabindex="-1">QR</button>
+
+</div>
+
+<div id="nori-share-panel" style="display:none;">
+
+    <!-- QR の枠(上半分のカードの真ん中)-->
+    <div id="nori-share-frame">
+
+        <canvas id="nori-share-canvas"></canvas>
+
+        <p id="nori-share-message" class="nori-share-message" style="display:none;">
+            <span class="text-chunk">この曲は、</span><span class="text-chunk">ノリ注入のデータが</span><span class="text-chunk">そろっていません。</span><br>
+            <span class="text-chunk">ノリ注入をやり直すと、</span><span class="text-chunk">QR を作れます。</span>
+        </p>
+
+    </div>
+
+    <!-- 曲名・アーティスト(曲一覧の操作パネルの段)-->
+    <div id="nori-share-names">
+        <div id="nori-share-title"></div>
+        <div id="nori-share-artist"></div>
+    </div>
+
+    <!-- ボタンの行(曲一覧のいちばん上の行の欄)。段2 で 📷 を足す -->
+    <div id="nori-share-buttons">
+        <button type="button" id="nori-share-close-btn" title="閉じる">✕</button>
+    </div>
+
+</div>
+
+<!-- ================================================================
  横向きの時のお知らせ(v216、竹弘の指定「ノリRunは縦画面アプリ」)
 
  【なぜ必要か】
@@ -9887,12 +10150,28 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             </button>
 
             <!--
-                (将来)商標の欄。書くものが出来たら、ここに足します(ノリ注入データの受け渡しの QR で、
-                「QRコード」がデンソーウェーブの登録商標である旨の一行を足す予定。文言は公式の案内で確かめる)。
-
-                <p class="license-section">商標</p>
-                <p class="license-trademark">…</p>
+                (v298)ノリ注入データの受け渡しの QR を作るライブラリ。
+                ライセンスの種類は本家の LICENSE と js/package.json で確かめた(2026-11-29。MIT・版 2.0.4)。
             -->
+            <button type="button" class="license-item"
+                    data-license-file="lib/qrcode-generator-LICENSE.md"
+                    data-license-name="qrcode-generator"
+                    data-license-type="MIT License"
+                    data-license-url="https://github.com/kazuhikoarase/qrcode-generator">
+                <span class="license-item-name">qrcode-generator</span>
+                <span class="license-item-note">
+                    <span class="text-chunk">ノリ注入のデータの</span><span class="text-chunk">QR を作る</span>
+                    / <span class="text-chunk">MIT License</span>
+                </span>
+            </button>
+
+            <!--
+                商標の欄(v298)。
+                文言はデンソーウェーブの公式 FAQ の例文そのままです(「登録商標文の例を知りたい」2026-11-29 に確かめた)。
+                「QRコード」という名前を使う時は、この一文を載せる決まり(載せれば手続きは要らない)。
+            -->
+            <p class="license-section">商標</p>
+            <p class="license-trademark">QRコードは株式会社デンソーウェーブの登録商標です。</p>
 
         </div>
 
@@ -11580,6 +11859,14 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 <script src="lib/jsmediatags.min.js"></script>
 
 <!--
+    (v298)QR を作るライブラリ(qrcode-generator 2.0.4。Kazuhiko Arase。MIT ライセンス)。
+    本家の js/dist/qrcode.js を、1文字も変えずに lib/qrcode-generator.js として同梱しています。
+    このscriptタグを書くと、JSから qrcode(…) として使えます(使うのは js/nori-share.js)。
+    ⚠️ ライセンス全文は lib/qrcode-generator-LICENSE.md(⚙️ →「📜 ライセンス」で出る)。docs/licenses.md も参照。
+-->
+<script src="lib/qrcode-generator.js"></script>
+
+<!--
 ================================================================
  JavaScript本体(js/ フォルダのファイルを順番に読み込みます)
 
@@ -11728,6 +12015,13 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
        (CLAUDE.md の「読み込み順の罠」)。
 -->
 <script src="js/jacket-camera.js"></script>
+<!--
+    (v298)ノリ注入データの受け渡し(QR)。ノリ注入ボタンの長押し → 「QR」→ 特大表示と同じ場所に QR を出す。
+    読み込んだその場で、曲一覧の入れ物(js/config.js の menuListEl)と、自分の画面の部品に受け口を付けます。
+    js/jacket.js の関数・数字(findJacketNamesSlot・JACKET_BIG_INSET_PX など)は、QR を開く時に呼ぶだけです
+    (読み込んだその場では使わない)が、分かりやすいよう js/jacket.js・js/jacket-camera.js の後ろに置いています。
+-->
+<script src="js/nori-share.js"></script>
 <!--
     定規の部品(v221)。どこにでも置ける「指でなぞってBPMを選ぶ定規」。
 

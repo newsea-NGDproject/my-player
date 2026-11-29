@@ -1,4 +1,4 @@
-const CACHE_NAME = 'norirun-v297';
+const CACHE_NAME = 'norirun-v298';
 
 const ASSETS = [
   'index.html',
@@ -22,6 +22,10 @@ const ASSETS = [
   // (js/settings.js の openLicenseDetail)。圏外でも読めるようにここにも登録する。
   // ⚠️ ライブラリを足したら、その lib/<名前>-LICENSE.md もここに足すこと。
   'lib/jsmediatags-LICENSE.md',
+
+  // (v298)QR を作るライブラリ(ノリ注入データの受け渡し。MIT)と、そのライセンス全文
+  'lib/qrcode-generator.js',
+  'lib/qrcode-generator-LICENSE.md',
 
   // c014(メインメニュー)のJavaScript。
   // v73で、c014.htmlに直接書いていた約1,900行を機能ごとに分割した。
@@ -66,6 +70,7 @@ const ASSETS = [
   'js/metadata.js',
   'js/jacket.js',
   'js/jacket-camera.js',
+  'js/nori-share.js',   // (v298)ノリ注入データの受け渡し(QR)
   'js/ruler.js',
   'js/keep-awake.js',
   'js/run-timer.js',
