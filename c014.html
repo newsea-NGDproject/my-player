@@ -476,7 +476,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- ブラウザタイトル -->
     <title>
 
-        (v296)ノリRun
+        (v297)ノリRun
         メインメニュー
 
     </title>
@@ -6765,6 +6765,135 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         }
 
         /* ======================================================
+           (v297)ライセンスの一覧と全文の2段(js/settings.js の「4.」)
+        ====================================================== */
+        /*
+        一覧の頭の一文です。
+        */
+        #license-panel .license-lead{
+            margin:0 0 16px 0;
+
+            font-size:0.9rem;
+            line-height:1.6;
+            color:var(--text-main);
+        }
+
+        /*
+        文言は意味の塊で折り返します(竹弘の決まり 2026-08-16「文言は見栄え良く改行位置も検討して欲しい」。
+        手本は .exclude-box .text-chunk)。inline-block は「1つのかたまり」として扱われ、途中で折れずに、
+        入りきらない時は塊ごと次の行へ送られます。
+        */
+        #license-panel .text-chunk{
+            display:inline-block;
+        }
+
+        /*
+        一覧の1行(1つのライブラリ)。押すと全文の画面へ進みます。
+
+        見た目は、設定の画面の選択肢(#connect-panel .connect-choice。白いカード・角丸 12px)と同じ数字にそろえています
+        (⚙️ から開く画面どうしで見た目を合わせるため)。⚠️ あちらのセレクタには並べていません。
+        あちらは「選ばれている方を色で囲む」決まりがあり、こちらは選ぶ物ではないためです。
+        右の余白(padding-right)は、右端の「›」(::after)の場所です。
+        */
+        #license-panel .license-item{
+            position:relative;
+
+            display:block;
+            width:100%;
+            box-sizing:border-box;
+
+            margin:0 0 12px 0;
+            padding:14px 40px 14px 16px;
+
+            background:var(--card-bg);
+            border:2px solid var(--border-color);
+            border-radius:12px;
+
+            color:var(--text-main);
+            text-align:left;
+
+            cursor:pointer;
+        }
+
+        #license-panel .license-item:active{
+            filter:brightness(0.85);
+        }
+
+        /*
+        右端の「›」。「押すと先へ進む」ことを見せる印です(Android の設定の画面と同じ)。
+        ::after は「その要素の中の最後に、CSS で文字を足す」書き方です(HTML を増やさずに済む)。
+        top:50% と translateY(-50%) で、行の高さがいくつでも縦のまん中に来ます。
+        */
+        #license-panel .license-item::after{
+            content:"›";
+
+            position:absolute;
+            right:16px;
+            top:50%;
+            transform:translateY(-50%);
+
+            font-size:1.4rem;
+            line-height:1;
+            color:var(--text-sub);
+        }
+
+        #license-panel .license-item-name{
+            display:block;
+
+            font-size:1rem;
+            font-weight:bold;
+        }
+
+        /* 何に使っているか・ライセンスの種類。少し小さく、控えめな色にします(.connect-note と同じ) */
+        #license-panel .license-item-note{
+            display:block;
+            margin-top:4px;
+
+            font-size:0.8rem;
+            line-height:1.5;
+            color:var(--text-sub);
+        }
+
+        /*
+        (将来)一覧の一番下の「商標」の欄。c014.html の #license-list のコメントにある形で使います。
+        先に見た目だけ用意しておきます(足す時に HTML の2行だけで済むように)。
+        */
+        #license-panel .license-section{
+            margin:24px 0 8px 0;
+
+            font-size:0.9rem;
+            font-weight:bold;
+            color:var(--text-main);
+        }
+
+        #license-panel .license-trademark{
+            margin:0 0 12px 0;
+
+            font-size:0.8rem;
+            line-height:1.6;
+            color:var(--text-sub);
+        }
+
+        /*
+        全文の画面の頭の2行(ライセンスの種類・配布元)。
+        white-space:pre-line … 文字の中の改行(\n)で行を分けます(js/settings.js が「種類\n配布元」の形で入れる)。
+        word-break:break-word … 長い URL も画面の幅で折り返します。
+        */
+        #license-panel .license-detail-info{
+            margin:0 0 16px 0;
+            padding-bottom:12px;
+
+            border-bottom:1px solid var(--border-color);
+
+            font-size:0.8rem;
+            line-height:1.6;
+            color:var(--text-sub);
+
+            white-space:pre-line;
+            word-break:break-word;
+        }
+
+        /* ======================================================
            再生ピッチの直打ち入力パネル
         ====================================================== */
 
@@ -9689,64 +9818,94 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
  2026-08-08に竹弘と約束していたもので、有償販売するアプリのため
  表記漏れは許されません。
 
- 文面は docs/licenses.md の「掲載する文面」をそのまま載せています。
- ライブラリを追加した時は、あちらとここの両方を更新すること。
+ 【v297 から「一覧 → 押すと全文」の2段】(竹弘の相談 2026-11-29「これからもライセンスは増えるかもしれない」)
+
+     一覧 … 使っているライブラリを1行ずつ(名前・何に使っているか・ライセンスの種類)。
+            押すと、その全文の画面へ進む。一番下に「商標」の欄(書くものが出来たら)
+     全文 … そのライブラリのライセンス全文。✕ と下の帯の「<」で一覧へ戻る。一覧の ✕ で閉じる
+
+     Android の Google のアプリ(「オープンソース ライセンス」)・iPhone のアプリの「謝辞」と同じ形です。
+     全文の長さはライブラリごとにばらばら(MIT 約20行・BSD 約30行・Apache 2.0 約200行)なので、
+     1枚に並べると長い1つに短いものが埋もれます。2段なら何十個に増えても探しやすい。
+
+ 【全文は lib/ のライセンスのファイルを、その場で読んで出す】
+
+     v296 までは、全文を docs/licenses.md の「掲載する文面」から、この下の <pre> に書き写していました。
+     同じ文が2か所にあると、片方だけ直す事故が起きます。v297 から、全文の出どころは
+     lib/<名前>-LICENSE.md(本家のライセンスのファイルをそのまま同梱したもの)の1つだけです。
+     js/settings.js の openLicenseDetail が、押された行の data-license-file を読んで <pre> に入れます。
+     ⚠️ そのファイルを sw.js の ASSETS にも登録すること(圏外でも全文が読めるように。v297 で
+        lib/jsmediatags-LICENSE.md を足した)。
+
+ 【ライブラリを足す時】
+
+     下の .license-item の <button> を1つ足すだけです(js/settings.js は直さなくてよい。
+     曲の繋ぎ方の data-beats と同じ考え方)。
+
+         data-license-file … 全文のファイル(lib/<名前>-LICENSE.md)
+         data-license-name … 全文の画面の見出しに出す名前
+         data-license-type … ライセンスの種類(全文の画面の頭に出す)
+         data-license-url  … 配布元(全文の画面の頭に出す)
+
+     ⚠️ docs/licenses.md(ライブラリごとの説明・ライセンスの種類を本家で確かめた記録)にも足すこと。
+        ライセンスの種類は「そう書いてあるから」で信用せず、本家の LICENSE を確かめる(docs/licenses.md の決まり)。
 
  【<pre> を使っている理由】
 
  ライセンス全文は、行の折り返し位置まで含めて原文のまま載せるのが
  作法です。<pre>(preformatted=整形済み)は、書いたとおりの改行と
  空白をそのまま表示するタグなので、この用途に向いています。
-
- 中身を左端から書いているのは、<pre>がHTMLのインデント(字下げ)まで
- 本文として表示してしまうためです。読みにくいですが、ここは
- 崩さないでください。
+ (v297 から中身は js/settings.js が入れるので、ここは空です)
 ================================================================ -->
 <div id="license-panel" style="display:none;">
 
     <div class="license-header">
-        <span class="license-title">📜 ライセンス</span>
+        <!-- 一覧の時は「📜 ライセンス」、全文の時は「📜 名前」(js/settings.js が入れ替える) -->
+        <span class="license-title" id="license-title">📜 ライセンス</span>
         <button type="button" id="license-close-btn" class="license-close-btn">✕</button>
     </div>
 
     <div class="license-body">
-<pre class="license-text">本アプリは、以下のオープンソースライブラリを使用しています。
 
-■ jsmediatags (音楽メタデータ解析用)
-   ライセンス: BSD 3-Clause License
-   https://github.com/aadsm/jsmediatags
+        <!-- ---- 一覧 ---- -->
+        <div id="license-list">
 
-Copyright (c) 2009 Opera Software ASA
-Copyright (c) 2015 António Afonso
-Copyright (c) 2008 Jacob Seidelin, http://blog.nihilogic.dk/
-Copyright (c) 2010 Joshua Kifer
-All rights reserved.
+            <p class="license-lead">
+                本アプリは、以下の<span class="text-chunk">オープンソースライブラリを</span><span class="text-chunk">使用しています。</span>
+            </p>
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
+            <button type="button" class="license-item"
+                    data-license-file="lib/jsmediatags-LICENSE.md"
+                    data-license-name="jsmediatags"
+                    data-license-type="BSD 3-Clause License"
+                    data-license-url="https://github.com/aadsm/jsmediatags">
+                <span class="license-item-name">jsmediatags</span>
+                <span class="license-item-note">
+                    <span class="text-chunk">曲名・アーティスト名・</span><span class="text-chunk">ジャケを読む</span>
+                    / <span class="text-chunk">BSD 3-Clause License</span>
+                </span>
+            </button>
 
- * Redistributions of source code must retain the above copyright notice,
-   this list of conditions and the following disclaimer.
+            <!--
+                (将来)商標の欄。書くものが出来たら、ここに足します(ノリ注入データの受け渡しの QR で、
+                「QRコード」がデンソーウェーブの登録商標である旨の一行を足す予定。文言は公式の案内で確かめる)。
 
- * Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
+                <p class="license-section">商標</p>
+                <p class="license-trademark">…</p>
+            -->
 
- * Neither the name Facebook nor the names of its contributors may be used
-   to endorse or promote products derived from this software without
-   specific prior written permission.
+        </div>
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
-LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.</pre>
+        <!-- ---- 全文(一覧の行を押すと出る)---- -->
+        <div id="license-detail" style="display:none;">
+
+            <!-- ライセンスの種類と配布元(js/settings.js が押された行の data-license-type / -url から入れる) -->
+            <p class="license-detail-info" id="license-detail-info"></p>
+
+            <pre class="license-text" id="license-detail-text"></pre>
+
+        </div>
+
     </div>
 
 </div>

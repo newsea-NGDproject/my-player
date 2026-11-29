@@ -1,4 +1,4 @@
-const CACHE_NAME = 'norirun-v296';
+const CACHE_NAME = 'norirun-v297';
 
 const ASSETS = [
   'index.html',
@@ -17,6 +17,11 @@ const ASSETS = [
   // 悪い場所で使うアプリのため。ここに登録してキャッシュさせることで、
   // 圏外でもタイトルやジャケットの取得が動く。
   'lib/jsmediatags.min.js',
+
+  // (v297)ライセンスの全文。⚙️ →「📜 ライセンス」の全文の画面が、その場でこのファイルを読んで出す
+  // (js/settings.js の openLicenseDetail)。圏外でも読めるようにここにも登録する。
+  // ⚠️ ライブラリを足したら、その lib/<名前>-LICENSE.md もここに足すこと。
+  'lib/jsmediatags-LICENSE.md',
 
   // c014(メインメニュー)のJavaScript。
   // v73で、c014.htmlに直接書いていた約1,900行を機能ごとに分割した。
