@@ -476,7 +476,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- ブラウザタイトル -->
     <title>
 
-        (v303)ノリRun
+        (v304)ノリRun
         メインメニュー
 
     </title>
@@ -2988,6 +2988,31 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
         #setup-screen #folder-repick-btn:active{
             transform:scale(0.96);
+        }
+
+        /*
+        (v304)許可の答えが返らない時の画面(js/setup.js の showFolderSetupScreen("resetup"))。
+        「前回設定を登録します」は隠れていて、竹弘の一言と「Musicフォルダを再設定」だけが出ます。
+        ・一言の上の空き(margin-top) … 「前回設定を登録します」の画面でボタンが出る高さ(js/setup.js の marginTop 250px)の
+          あたりに一言が来るようにします
+        ・ボタン … これしか押せるものが無いので、「前回設定を登録します」と同じ青い塗りのボタンにします
+        */
+        #setup-screen #folder-setup-screen.folder-resetup #folder-again-note{
+            margin-top:200px;
+            margin-bottom:28px;
+
+            font-size:1.05rem;
+        }
+
+        #setup-screen #folder-setup-screen.folder-resetup #folder-repick-btn{
+            padding:18px 40px;
+
+            background:#007aff;
+            color:#ffffff;
+            border:none;
+            box-shadow:0 6px 20px rgba(0,122,255,0.4);
+
+            font-size:1.15rem;
         }
 
         /*
@@ -8911,14 +8936,16 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         <button id="folder-btn">Musicフォルダを登録する</button>
 
         <!--
-            (v302)「前回設定を登録します」で許可が戻らなかった時だけ出す、一言と「フォルダを選び直す」。
+            (v302)許可が戻らない時だけ出す、一言と「Musicフォルダを再設定」(v303 までの名前は「フォルダを選び直す」)。
             長く使っていなかった端末で、Chrome が Musicフォルダの許可の状態を答えなくなることがある
             (2026-11-29 XPERIA。js/scanner.js の queryFolderPermissionWithin の説明)。
-            選び直すと、登録済みの曲の鍵だけを新しいフォルダから見つけ直します。ノリ注入のデータなどは残ります。
+            再設定すると、登録済みの曲の鍵だけを新しいフォルダから見つけ直します。ノリ注入のデータなどは残ります。
             出し入れは js/setup.js の showFolderRepick / hideFolderRepick。
+            (v304)起動で答えが返らないと分かった時は、「前回設定を登録します」を隠してこれだけを出す
+            (js/setup.js の showFolderSetupScreen("resetup")。見た目は下の .folder-resetup)。
         -->
         <p id="folder-again-note" style="display:none;"></p>
-        <button id="folder-repick-btn" style="display:none;">📁 フォルダを選び直す</button>
+        <button id="folder-repick-btn" style="display:none;">📁 Musicフォルダを再設定</button>
     </div>
 
 </div>
