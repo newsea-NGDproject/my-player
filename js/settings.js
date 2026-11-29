@@ -25,10 +25,10 @@
      📜 ライセンス … 使用している外部ライブラリのライセンス表記
 
  ライセンス表示は2026-08-08に竹弘と約束していたもので、有償販売
- するアプリのため表記漏れは許されません。文面は docs/licenses.md の
- 「掲載する文面」を c014.html にそのまま載せてあります。
- ライブラリを増やした時は、docs/licenses.md と c014.html の
- 両方を更新すること。
+ するアプリのため表記漏れは許されません。
+ (v297)「一覧 → 押すと全文」の2段にしました。全文は lib/<名前>-LICENSE.md を
+ その場で読んで出します(下の「4.」)。ライブラリを増やした時は、c014.html の
+ #license-list に行(.license-item)を1つ足し、docs/licenses.md にも書くこと。
 
  項目を増やす時は、下の SETTINGS_DEFINITIONS に1行足して、
  openSettingsItem() に処理を書き足します。
@@ -586,14 +586,61 @@ function closeMetronomePanel(){
 
 
 // ==========================================================
-// 4. ライセンス表示画面
+// 4. ライセンス表示画面(v297 から「一覧 → 押すと全文」の2段)
 // ==========================================================
+/*
+竹弘の相談(2026-11-29):
+
+    「これからもライセンスは増えるかもしれない為、そういった場合、他のアプリではどう記載してますか?」
+
+→ のりの案「一覧 → 押すと全文」(Android の Google のアプリの「オープンソース ライセンス」と同じ形)に
+  竹弘「OK 了解です」。くわしい理由は c014.html の #license-panel の上のコメント。
+
+【2つの段】
+
+    一覧(#license-list)   … 開いた時はいつもここから。行(.license-item)を押すと全文へ
+    全文(#license-detail) … そのライブラリのライセンス全文。見出しの名前もそのライブラリに変わる
+
+【閉じ方 ―― いちばん上の段を1つだけ閉じる】
+
+    closeLicensePanel() は「今出ている段を1つ閉じる」関数です(v297)。
+
+        全文を出している … 一覧へ戻る(閉じない)
+        一覧を出している … 画面を閉じる(v296 までと同じ)
+
+    見出しの ✕ も、下の帯の「<」(js/back-guard.js の closeTopSmallWindowByBack が、この関数を呼ぶ)も、
+    同じこの関数を呼びます。だから「<」で全文から一覧へ戻り、もう一度「<」で閉じます
+    (v289 の「いちばん上の1つだけ閉じる」と同じ決まり。js/back-guard.js は直していない)。
+
+【全文はその場でファイルから読む】
+
+    押された行の data-license-file(lib/<名前>-LICENSE.md)を fetch で読み、<pre> に入れます。
+    fetch は「サーバー(や Service Worker のしまっている箱)からファイルを取ってくる」命令です。
+    そのファイルは sw.js の ASSETS に登録してあるので、圏外でもしまってある箱から読めます。
+    ⚠️ 読めなかった時(ASSETS に入れ忘れた・ファイルがサーバーに無い)は、全文の場所に
+       「読み込めませんでした」と配布元を出し、🐛 に理由を残します。画面が空のまま固まらないためです。
+*/
+
+/*
+全文を読みに行くたびに1つ増やす番号です。
+読み終わる前に一覧へ戻って別の行を押した時、先に頼んだ方が後から届いても、
+番号が今のものと違えば捨てます(違うライブラリの全文が出る事故を防ぐ)。
+*/
+let licenseDetailRequestNo = 0;
+
+/*
+一覧のスクロールの位置(px)。全文から一覧へ戻った時に、押した行のあたりへ戻すために控えます。
+*/
+let licenseListScrollTop = 0;
 
 function openLicensePanel(){
 
     const panel = document.getElementById("license-panel");
 
     if(!panel){ return; }
+
+    // 開いた時は、いつも一覧から
+    showLicenseList();
 
     panel.style.display = "flex";
 
@@ -609,13 +656,143 @@ function openLicensePanel(){
 
 }
 
+/**
+ * 今出ている段を1つ閉じます(上の【閉じ方】)。全文なら一覧へ戻り、一覧なら画面を閉じます。
+ *
+ * ⚠️ js/back-guard.js が「<」の時に、この名前で呼びます(関数の名前を文字で持っている)。
+ *    名前を変える時は、あちらの一覧も一緒に直すこと。
+ */
 function closeLicensePanel(){
 
     const panel = document.getElementById("license-panel");
 
     if(!panel){ return; }
 
+    if(isLicenseDetailShown()){
+
+        showLicenseList();
+
+        const body = panel.querySelector(".license-body");
+
+        if(body){ body.scrollTop = licenseListScrollTop; }
+
+        return;
+
+    }
+
     panel.style.display = "none";
+
+}
+
+/**
+ * 全文の段を出しているかを返します。
+ */
+function isLicenseDetailShown(){
+
+    const detail = document.getElementById("license-detail");
+
+    return !!detail && detail.style.display !== "none";
+
+}
+
+/**
+ * 一覧の段を出します(見出しも「📜 ライセンス」に戻す)。
+ */
+function showLicenseList(){
+
+    const list   = document.getElementById("license-list");
+    const detail = document.getElementById("license-detail");
+    const title  = document.getElementById("license-title");
+
+    if(list){ list.style.display = ""; }
+    if(detail){ detail.style.display = "none"; }
+    if(title){ title.textContent = "📜 ライセンス"; }
+
+    /*
+    読みに行っている途中の全文があれば、届いても捨てます(番号を進める)。
+    */
+    licenseDetailRequestNo++;
+
+}
+
+/**
+ * 一覧の行が押された時。その行のライブラリの全文の段を出します。
+ *
+ * @param {HTMLElement} item … 押された行(.license-item。data-license-* を持っている)
+ */
+async function openLicenseDetail(item){
+
+    const list   = document.getElementById("license-list");
+    const detail = document.getElementById("license-detail");
+    const title  = document.getElementById("license-title");
+    const info   = document.getElementById("license-detail-info");
+    const text   = document.getElementById("license-detail-text");
+    const body   = document.querySelector("#license-panel .license-body");
+
+    if(!item || !list || !detail || !text){ return; }
+
+    const file = item.dataset.licenseFile || "";
+    const name = item.dataset.licenseName || "";
+    const type = item.dataset.licenseType || "";
+    const url  = item.dataset.licenseUrl  || "";
+
+    // 一覧のどこを見ていたかを控えてから、全文の段へ
+    if(body){ licenseListScrollTop = body.scrollTop; }
+
+    list.style.display   = "none";
+    detail.style.display = "";
+
+    if(title){ title.textContent = "📜 " + name; }
+
+    /*
+    頭の2行(ライセンスの種類・配布元)。c014.html の .license-detail-info が、文字の中の改行(\n)で行を分けます。
+    ⚠️ textContent に入れます(innerHTML に入れない)。文字はそのまま文字として出ます。
+    */
+    if(info){ info.textContent = "ライセンス : " + type + "\n配布元 : " + url; }
+
+    text.textContent = "読み込んでいます…";
+
+    if(body){ body.scrollTop = 0; }
+
+    // 上の licenseDetailRequestNo の説明
+    licenseDetailRequestNo++;
+
+    const requestNo = licenseDetailRequestNo;
+
+    try{
+
+        const response = await fetch(file);
+
+        /*
+        response.ok は「サーバーが『ありました』と答えたか」です。ファイルが無い時(404)も fetch そのものは
+        成功するので、ここで確かめます。
+        */
+        if(!response.ok){ throw new Error("HTTP " + response.status); }
+
+        const fullText = await response.text();
+
+        // 読み終わる前に一覧へ戻った・別の行を押した → 捨てる
+        if(requestNo !== licenseDetailRequestNo){ return; }
+
+        text.textContent = fullText;
+
+    }
+    catch(error){
+
+        if(requestNo !== licenseDetailRequestNo){ return; }
+
+        text.textContent =
+            "ライセンスの全文を読み込めませんでした。\n" +
+            "配布元のページでご確認ください。\n" + url;
+
+        console.error(
+            "ライセンスの全文を読み込めませんでした :",
+            file,
+            error && error.name,
+            error && error.message
+        );
+
+    }
 
 }
 
@@ -663,7 +840,10 @@ function closeLicensePanel(){
 
     });
 
-    // ライセンス画面の閉じるボタン(✕)
+    /*
+    ライセンス画面の閉じるボタン(✕)。
+    (v297)全文を出している時は一覧へ戻り、一覧の時は閉じます(closeLicensePanel の【閉じ方】)。
+    */
     const closeBtn = document.getElementById("license-close-btn");
 
     if(closeBtn){
@@ -671,6 +851,19 @@ function closeLicensePanel(){
             closeLicensePanel();
         });
     }
+
+    /*
+    (v297)ライセンスの一覧の行。押すと、そのライブラリの全文の段へ進みます。
+    行を1つずつ書かず、まとめて耳を付けています(曲の繋ぎ方の選択肢と同じ)。
+    ライブラリが増えても、c014.html に行を1つ足すだけで、ここは直さずに済みます。
+    */
+    document.querySelectorAll("#license-panel .license-item").forEach(function(item){
+
+        item.addEventListener("click",function(){
+            openLicenseDetail(item);
+        });
+
+    });
 
     // 曲の繋ぎ方の画面(v172)
     const connectCloseBtn = document.getElementById("connect-close-btn");
