@@ -203,7 +203,12 @@ function closeTopSmallWindowByBack(){
     関数の名前を文字で持っているのは、settings.js より先に読まれても困らないようにするためです
     (window[名前] で、呼ぶ時に探します)。
     */
+    /*
+    (v298)いちばん上に、ノリ注入データの QR の画面(js/nori-share.js。✕ と同じ closeNoriSharePanel)を並べました。
+    ⚙️ の画面とは同時に開かないので、順番は見た目の重なりとは関係ありません。
+    */
     const panels = [
+        ["nori-share-panel",      "closeNoriSharePanel",      "QR(ノリ注入のデータ)"],
         ["connect-panel",         "closeConnectPanel",        "🎚️ 曲の繋ぎ方"],
         ["beat-multiplier-panel", "closeBeatMultiplierPanel", "👣 拍倍率"],
         ["metronome-panel",       "closeMetronomePanel",      "🏃 ノリノリアシスト"],
