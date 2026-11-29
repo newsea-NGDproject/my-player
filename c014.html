@@ -476,7 +476,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- ブラウザタイトル -->
     <title>
 
-        (v299)ノリRun
+        (v300)ノリRun
         メインメニュー
 
     </title>
@@ -2810,6 +2810,141 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
         #nori-share-buttons button:active{
             filter:brightness(0.9);
+        }
+
+        /* ------------------------------------------------------
+           (v300)QR の絵のボタンと、相手の QR を読む部品(段2)
+        ------------------------------------------------------ */
+        /*
+        「QR」のボタンの中の絵(c014.html の #nori-share-option-qr の <svg>)。
+        ボタン(40px)の中に 26px で置きます。周りに白い余白が残るので、QR らしく「白地に黒」に見えます。
+        display:block … 絵の下に、文字の行の分の小さな隙間ができないようにします(<svg> は初めは文字と同じ並び方のため)。
+        */
+        .nori-share-qr-icon{
+            display:block;
+            width:26px;
+            height:26px;
+        }
+
+        /* カメラの間は枠の中を黒にします(映像が来るまで白く光らないように。特大表示のカメラ #jacket-big.jacket-big-live と同じ) */
+        #nori-share-frame.nori-share-frame-camera{
+            background:#000;
+        }
+
+        /*
+        カメラの映像。object-fit:cover … 横長の映像の左右を切り落として、正方形の枠いっぱいに出します
+        (枠の真ん中に写したものが、そのまま真ん中に見える)。
+        */
+        #nori-share-video{
+            width:100%;
+            height:100%;
+            object-fit:cover;
+            display:block;
+        }
+
+        /*
+        カメラの間、枠の下に重ねる一言。
+        pointer-events:none … 一言の上に指が乗っても、下の映像(枠)の操作の邪魔をしません。
+        */
+        #nori-share-hint{
+            position:absolute;
+            left:8px;
+            right:8px;
+            bottom:8px;
+
+            padding:6px 8px;
+            box-sizing:border-box;
+
+            border-radius:8px;
+            background:rgba(0,0,0,0.6);
+
+            color:#fff;
+            font-size:0.8rem;
+            line-height:1.4;
+            text-align:center;
+
+            pointer-events:none;
+        }
+
+        /*
+        読めたデータ。枠(白)の中に、上から並べます。
+        ⚠️ 中の文字は js/nori-share.js が textContent で入れます(QR から読んだ外の文字なので)。
+        */
+        #nori-share-result{
+            width:100%;
+            height:100%;
+            box-sizing:border-box;
+
+            padding:10px 14px;
+
+            display:flex;
+            flex-direction:column;
+            justify-content:center;
+            gap:3px;
+
+            overflow:hidden;
+
+            color:var(--text-main);
+            font-size:0.8rem;
+            line-height:1.35;
+        }
+
+        #nori-share-result .nori-share-result-title{
+            margin-bottom:4px;
+
+            font-size:0.95rem;
+            font-weight:700;
+            text-align:center;
+        }
+
+        /* 1行 = 「見出し」と「中身」。中身が長い時は「…」で切ります(1行に収める) */
+        #nori-share-result .nori-share-row{
+            display:flex;
+            gap:8px;
+            min-width:0;
+        }
+
+        #nori-share-result .nori-share-k{
+            flex:0 0 4.2em;
+            color:var(--text-sub);
+        }
+
+        #nori-share-result .nori-share-v{
+            flex:1 1 auto;
+            min-width:0;
+
+            overflow:hidden;
+            white-space:nowrap;
+            text-overflow:ellipsis;
+        }
+
+        /* 長さの照らし合わせの結果(✅ 緑 / ⚠️ 橙) */
+        #nori-share-result .nori-share-judge{
+            margin:4px 0;
+            padding:5px 8px;
+
+            border-radius:8px;
+
+            font-weight:700;
+            text-align:center;
+        }
+
+        #nori-share-result .nori-share-judge-ok{
+            background:rgba(52,199,89,0.15);
+            color:#1e7b34;
+        }
+
+        #nori-share-result .nori-share-judge-warn{
+            background:rgba(255,149,0,0.18);
+            color:#9a5a00;
+        }
+
+        #nori-share-result .nori-share-note{
+            margin-top:4px;
+
+            font-size:0.72rem;
+            color:var(--text-sub);
+            text-align:center;
         }
 
         /*
@@ -9493,8 +9628,41 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 ================================================================ -->
 <div id="nori-share-menu" style="display:none;">
 
-    <!-- tabindex="-1" … 指で滑らせて選ぶボタンなので、キーボードの移動では止まらないようにします -->
-    <button type="button" class="nori-share-option" id="nori-share-option-qr" tabindex="-1">QR</button>
+    <!--
+        tabindex="-1" … 指で滑らせて選ぶボタンなので、キーボードの移動では止まらないようにします。
+
+        (v300)中身は「QR」の文字から、QR らしい黒と白の絵に変えました(竹弘 2026-11-29「QRコードっぽい黒と白の
+        イラスト作れないかな」)。のりが描いた単純な図形です(本物の QR ではなく、読み取っても何も出ない)。
+            ・3つの角の四角 … QR の「位置の目印」に似せた形(外の黒い枠 + 白 + 中の黒い四角)
+            ・右下の5つの点 … QR の模様のつもり
+        viewBox="0 0 24 24" は「この中の数字は、24 × 24 のます目で書いてある」という指定で、
+        CSS で大きさを変えても形は崩れません(.nori-share-qr-icon)。
+        aria-label … 絵なので、画面を読み上げる機能には「QR」と伝えます。
+        ⚠️ 色は fill="#000"(黒)と白で固定です(竹弘の「黒と白」)。指が乗った時はボタンの枠と背景が青くなります(🐇 と同じ)。
+        ⚠️ 単純な形を自分で描いたものなので著作権の心配はなく、QR の模様(絵)だけなら商標の表示も要りません
+           (デンソーウェーブの公式 FAQ。docs/licenses.md)。
+    -->
+    <button type="button" class="nori-share-option" id="nori-share-option-qr" tabindex="-1" aria-label="QR">
+        <svg class="nori-share-qr-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <!-- 左上・右上・左下の目印(黒 7×7 → 白 5×5 → 黒 3×3) -->
+            <rect x="1"  y="1"  width="8" height="8" fill="#000"/>
+            <rect x="2.5" y="2.5" width="5" height="5" fill="#fff"/>
+            <rect x="4"  y="4"  width="2" height="2" fill="#000"/>
+            <rect x="15" y="1"  width="8" height="8" fill="#000"/>
+            <rect x="16.5" y="2.5" width="5" height="5" fill="#fff"/>
+            <rect x="18" y="4"  width="2" height="2" fill="#000"/>
+            <rect x="1"  y="15" width="8" height="8" fill="#000"/>
+            <rect x="2.5" y="16.5" width="5" height="5" fill="#fff"/>
+            <rect x="4"  y="18" width="2" height="2" fill="#000"/>
+            <!-- 真ん中と右下の点(模様のつもり) -->
+            <rect x="11" y="11" width="2.5" height="2.5" fill="#000"/>
+            <rect x="15" y="15" width="2.5" height="2.5" fill="#000"/>
+            <rect x="20.5" y="15" width="2.5" height="2.5" fill="#000"/>
+            <rect x="17.75" y="17.75" width="2.5" height="2.5" fill="#000"/>
+            <rect x="15" y="20.5" width="2.5" height="2.5" fill="#000"/>
+            <rect x="20.5" y="20.5" width="2.5" height="2.5" fill="#000"/>
+        </svg>
+    </button>
 
 </div>
 
@@ -9505,10 +9673,24 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
         <canvas id="nori-share-canvas"></canvas>
 
-        <p id="nori-share-message" class="nori-share-message" style="display:none;">
-            <span class="text-chunk">この曲は、</span><span class="text-chunk">ノリ注入のデータが</span><span class="text-chunk">そろっていません。</span><br>
-            <span class="text-chunk">ノリ注入をやり直すと、</span><span class="text-chunk">QR を作れます。</span>
-        </p>
+        <!--
+            枠の中に出す一言(QR を作れない・カメラが使えない など)。
+            (v300)文は js/nori-share.js の setNoriShareMessage が、意味の塊ごとの span にして入れます。
+        -->
+        <p id="nori-share-message" class="nori-share-message" style="display:none;"></p>
+
+        <!--
+            (v300)相手の QR を読むカメラの映像。
+            playsinline … これが無いと、Android や iPhone で映像が画面いっぱいに乗っ取られ、枠の中に収まりません。
+            muted       … 音は借りていません(audio:false)が、付けないと自動再生がブラウザに止められることがあります。
+        -->
+        <video id="nori-share-video" playsinline muted autoplay style="display:none;"></video>
+
+        <!-- (v300)カメラの間、枠の下に出す一言(「相手の QR を、枠の中に写してください」など) -->
+        <div id="nori-share-hint" style="display:none;"></div>
+
+        <!-- (v300)読めたデータ(js/nori-share.js の showNoriShareResult が入れる) -->
+        <div id="nori-share-result" style="display:none;"></div>
 
     </div>
 
@@ -9518,8 +9700,13 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         <div id="nori-share-artist"></div>
     </div>
 
-    <!-- ボタンの行(曲一覧のいちばん上の行の欄)。段2 で 📷 を足す -->
+    <!--
+        ボタンの行(曲一覧のいちばん上の行の欄)。
+        (v300)📷 = 相手の QR を読む(読めた後は「もう一度読む」)。カメラで探している間は隠れます。
+        ⚠️ 📷 の受け口は頭で stopPropagation() を呼びます(画面の「どこをタップしても閉じる」に届かないように)。
+    -->
     <div id="nori-share-buttons">
+        <button type="button" id="nori-share-read-btn" title="相手の QR を読む">📷</button>
         <button type="button" id="nori-share-close-btn" title="閉じる">✕</button>
     </div>
 
