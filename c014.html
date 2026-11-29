@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v305)
+        ノリRun (v306)
         メインメニュー
 
     </title>
@@ -2956,6 +2956,93 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             font-size:0.72rem;
             color:var(--text-sub);
             text-align:center;
+        }
+
+        /*
+        (v306)「🕺 この曲に保存」と、確認の「保存する / 上書きする」(js/nori-share.js の takeNoriSharePayload。QR の段3)。
+        🕺 の色(暁色。「Musicフォルダを登録する」と同じ #ff9500)にします。
+        align-self:center … 縦に並ぶ箱(#nori-share-result は flex の縦並び)の中で、横の真ん中に置く指定です。
+        flex-shrink:0 … 中身が多くて箱が窮屈になっても、ボタンだけは縮めない指定です(押せる大きさを守る)。
+        */
+        #nori-share-result .nori-share-take-btn{
+            align-self:center;
+            flex-shrink:0;
+
+            margin-top:6px;
+            padding:8px 18px;
+
+            background:#ff9500;
+            color:#ffffff;
+            /* 見えない枠線(透明)を「やめる」と同じ太さで付けて、並んだ時に高さをそろえます */
+            border:2px solid transparent;
+            border-radius:20px;
+            box-shadow:0 4px 12px rgba(255,149,0,0.35);
+
+            font-size:0.95rem;
+            font-weight:700;
+
+            cursor:pointer;
+        }
+
+        #nori-share-result .nori-share-take-btn:active,
+        #nori-share-result .nori-share-cancel-btn:active{
+            transform:scale(0.96);
+        }
+
+        #nori-share-result .nori-share-take-btn:disabled,
+        #nori-share-result .nori-share-cancel-btn:disabled{
+            opacity:0.5;
+        }
+
+        /*
+        (v306)確認の画面(「🕺 保存しますか?」)。曲名は1行(長ければ「…」)、説明は意味の塊で折り返します。
+        ボタンの行は「やめる」(白地に灰色の枠)と「保存する / 上書きする」(暁色)を真ん中に並べます。
+        */
+        #nori-share-result .nori-share-confirm-song{
+            font-weight:700;
+            text-align:center;
+
+            overflow:hidden;
+            white-space:nowrap;
+            text-overflow:ellipsis;
+        }
+
+        /* 説明は意味の塊で折り返します(塊の決まりは上の #nori-share-panel .text-chunk) */
+        #nori-share-result .nori-share-confirm-text{
+            text-align:center;
+        }
+
+        #nori-share-result .nori-share-confirm-row{
+            display:flex;
+            justify-content:center;
+            gap:12px;
+
+            margin-top:6px;
+        }
+
+        #nori-share-result .nori-share-confirm-row .nori-share-take-btn{
+            margin-top:0;
+        }
+
+        /* 2つのボタンは同じ幅にそろえます(並ぶボタンの端をそろえる。「上書きする」がいちばん長い) */
+        #nori-share-result .nori-share-confirm-row button{
+            min-width:7.5em;
+        }
+
+        #nori-share-result .nori-share-cancel-btn{
+            flex-shrink:0;
+
+            padding:8px 18px;
+
+            background:#ffffff;
+            color:#1c1c1e;
+            border:2px solid #c7c7cc;
+            border-radius:20px;
+
+            font-size:0.95rem;
+            font-weight:700;
+
+            cursor:pointer;
         }
 
         /* ======================================================
