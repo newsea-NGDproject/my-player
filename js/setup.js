@@ -764,10 +764,300 @@ function logBootStage(stage){
 
 }
 
+/*
+---- 【開発用調査ログ】(v303)許可の調べ(アプリを閉じても残る記録) ----
+
+竹弘の考え(2026-11-29「チャンス1回かもしれないので、必要なログが取れるようにできますか?」):
+XPERIA の「Musicフォルダの許可の答えが返らない」状態は、一度許可をもらうと消えてしまうかもしれない。
+→ 調べたいことを、1回の起動で全部取れるようにします。しかも🐛の記録は読み込み直すと消えるので、起動まわりの記録だけは
+  この端末の localStorage(アプリを閉じても残る、小さな書き置き帳)にも残し、次の起動の🐛の最初にまとめて出します
+  (showSavedBootDiag)。c011.html(オープニング)も同じ帳面に書きます(オープニングには🐛が無いため)。
+
+  調べること:
+    ・どの開き方か(インストール版 / ブラウザ版・ふつうに開いた / 読み込み直し / タブの復元)・前のページ・Chrome の版
+    ・オープニング(c011)で尋ねた答えと、かかった時間(1秒を過ぎてから返った時は、その時間も)
+    ・c014 で尋ねた答えと時間、遅れて返った時間
+    ・曲のファイルの鍵も、尋ねると答えが返らないか(フォルダの鍵だけの話か)= probeTrackHandlesDiag
+    ・「前回設定を登録します」を押した時:タップの有効期限(userActivation)・Chrome の確認の画面が出たか
+      (画面から目が離れた blur / 隠れた visibilitychange の時刻)・答えと時間 = startPermissionRequestDiag
+    ・許可をもらった後:フォルダの鍵に尋ね直すと答えが返るか・曲のファイルを開けるか = scheduleAfterMenuDiag
+
+⚠️ 動き(どの画面を出すか・いつ出すか)は v302 と1つも変えていません。記録するだけです。
+   調べるために尋ねる命令は queryPermission(許可があるかを聞くだけ)と getFile(ファイルを開くだけ)で、
+   許可の状態は変えません。答えが返らなくても、BOOT_DIAG_PROBE_MS で待つのをやめます。
+⚠️ 原因が分かったら、この節の関数と、それを呼ぶ行(どれも「(v303)」の印付き)と、c011.html の同じ印の行を消してよい。
+   localStorage の norirun_boot_diag も要らなくなる(残っていても害は無い)。
+*/
+const BOOT_DIAG_KEY = "norirun_boot_diag";   // ⚠️ c011.html の NORI_BOOT_DIAG_KEY と同じ名前
+const BOOT_DIAG_MAX_LINES = 200;             // 帳面に残す行の数(古い行から捨てる)
+const BOOT_DIAG_PROBE_MS = 3000;             // 調べる時に答えを待つ長さ(本番の1秒とは別。調べるだけなので長め)
+
+/** 記録の時刻(時:分:秒.ミリ秒)。padStart は「決めた桁数になるまで、頭に 0 を足す」命令です */
+function formatBootDiagClock() {
+
+    const now = new Date();
+
+    return String(now.getHours()).padStart(2, "0") + ":" +
+           String(now.getMinutes()).padStart(2, "0") + ":" +
+           String(now.getSeconds()).padStart(2, "0") + "." +
+           String(now.getMilliseconds()).padStart(3, "0");
+
+}
+
+/**
+ * 起動まわりの記録を1行、🐛に出して、帳面(localStorage)にも残します。
+ * localStorage は文字しか入らないので、行の並びを JSON(文字にした配列)にして入れます。
+ */
+function recordBootDiag(text) {
+
+    console.log("【起動の記録】" + text);
+
+    try {
+
+        const list = JSON.parse(localStorage.getItem(BOOT_DIAG_KEY) || "[]");
+
+        list.push(formatBootDiagClock() + " c014 " + text);
+
+        while (list.length > BOOT_DIAG_MAX_LINES) { list.shift(); }
+
+        localStorage.setItem(BOOT_DIAG_KEY, JSON.stringify(list));
+
+    } catch (error) {
+        // 帳面が使えない時は、🐛に出すだけにします
+    }
+
+}
+
+/** 帳面に残っている記録(前回までの起動 + 今回のオープニング)を、🐛にまとめて出します */
+function showSavedBootDiag() {
+
+    let list = [];
+
+    try { list = JSON.parse(localStorage.getItem(BOOT_DIAG_KEY) || "[]"); } catch (error) { list = []; }
+
+    console.log("【開発用調査ログ】(v303)この端末に残してある起動の記録(前回まで + 今回のオープニング。" + list.length + " 行)\n" +
+                (list.length ? list.join("\n") : "(まだ無い)"));
+
+}
+
+/** どの開き方か(インストール版か・読み込み直しか・前のページ・Chrome の版) */
+function describeBootEnv() {
+
+    let navType = "?";
+
+    try {
+        // 「このページをどうやって開いたか」の記録。navigate = ふつう / reload = 読み込み直し / back_forward = 戻る・タブの復元
+        const entry = performance.getEntriesByType("navigation")[0];
+        navType = entry ? entry.type : "?";
+    } catch (error) {
+        navType = "?";
+    }
+
+    const standalone = !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+
+    return (standalone ? "インストール版" : "ブラウザ版") +
+           " / 開き方 " + navType +
+           " / 前のページ " + (document.referrer ? document.referrer.split("/").pop() : "なし") +
+           " / " + navigator.userAgent;
+
+}
+
+/** 押してからの時間など、ms の数を文字にします */
+function formatBootDiagMs(fromMs) {
+
+    return Math.round(performance.now() - fromMs) + "ms";
+
+}
+
+/**
+ * Musicフォルダの鍵に、許可があるかを尋ねてみて、答えと時間を記録します(調べるだけ)。
+ * raceFolderPermission(js/scanner.js)は「決めた時間だけ待って、答えが無ければ "timeout"」の命令です。
+ */
+async function probeFolderHandleDiag(label) {
+
+    try {
+
+        const rootData = await getMusicFolderRoot();
+
+        if (!rootData || !rootData.root_folder_handle) { recordBootDiag(label + " : フォルダの鍵 = 登録なし"); return; }
+
+        const startMs = performance.now();
+
+        let state = "";
+
+        try {
+            state = await raceFolderPermission(rootData.root_folder_handle.queryPermission({ mode: "read" }), BOOT_DIAG_PROBE_MS);
+        } catch (error) {
+            state = "エラー " + (error && error.name);
+        }
+
+        recordBootDiag(label + " : フォルダの鍵「" + rootData.root_name + "」に尋ねた答え = " + state + "(" + formatBootDiagMs(startMs) + ")");
+
+    } catch (error) {
+
+        recordBootDiag(label + " : フォルダの鍵を調べられませんでした " + (error && error.name));
+
+    }
+
+}
+
+/**
+ * 曲のファイルの鍵(最初の3曲)にも、許可があるかを尋ねてみます。許可があれば、ファイルを開けるかも見ます(調べるだけ)。
+ * フォルダの鍵だけが答えないのか、曲の鍵も答えないのかで、曲が鳴るかどうかが変わるためです
+ * (曲を鳴らす時は js/player.js が曲の鍵に尋ねてから開く)。
+ */
+async function probeTrackHandlesDiag(label) {
+
+    try {
+
+        const tracks = await idbGetAll(STORE_MUSIC);
+
+        const sample = tracks.filter(function (track) { return track && track.file_handle; }).slice(0, 3);
+
+        if (sample.length === 0) { recordBootDiag(label + " : 曲の鍵 = 曲が無い"); return; }
+
+        for (const track of sample) {
+
+            const startMs = performance.now();
+
+            let state = "";
+
+            try {
+                state = await raceFolderPermission(track.file_handle.queryPermission({ mode: "read" }), BOOT_DIAG_PROBE_MS);
+            } catch (error) {
+                state = "エラー " + (error && error.name);
+            }
+
+            let fileNote = "";
+
+            if (state === "granted") {
+
+                const fileStartMs = performance.now();
+
+                try {
+
+                    const file = await raceFolderPermission(track.file_handle.getFile(), BOOT_DIAG_PROBE_MS);
+
+                    fileNote = (file === "timeout") ?
+                        " / ファイルを開く = timeout" :
+                        " / ファイルを開く = OK(" + Math.round(file.size / 1024) + "KB・" + formatBootDiagMs(fileStartMs) + ")";
+
+                } catch (error) {
+
+                    fileNote = " / ファイルを開く = エラー " + (error && error.name);
+
+                }
+
+            }
+
+            recordBootDiag(label + " : 曲の鍵「" + (track.file_name || "?") + "」に尋ねた答え = " + state + "(" + formatBootDiagMs(startMs) + ")" + fileNote);
+
+        }
+
+    } catch (error) {
+
+        recordBootDiag(label + " : 曲の鍵を調べられませんでした " + (error && error.name));
+
+    }
+
+}
+
+/**
+ * 「前回設定を登録します」を押した時の記録を始めます。返した関数を、答えが来た時に呼びます。
+ *
+ * Chrome の許可の確認の画面が出ると、ページから目が離れる(blur)ことが多いので、その時刻で
+ * 「確認の画面が出たか」を見分けます(出なかった = 頼んだ命令も答えないまま、の見込み)。
+ * 答えが無い間は、0.5〜20秒の所で「まだ答えが無い」を残します。
+ */
+let activeRequestDiagDetach = null;   // いま記録している回の受け口を外す関数(続けて押した時に、前の回の分を外すため)
+
+function startPermissionRequestDiag() {
+
+    // 前の回の受け口が残っていれば、先に外します(残すと、同じ blur を2回記録して行が重なる)
+    if (activeRequestDiagDetach) { activeRequestDiagDetach(); }
+
+    const startMs = performance.now();
+
+    const activation = navigator.userActivation;
+
+    recordBootDiag("「前回設定を登録します」を押しました : タップの有効期限 " +
+                   (activation ? (activation.isActive ? "まだ有効" : "切れている") : "調べられない") +
+                   " / 画面に目が向いている " + document.hasFocus() + " / 見え方 " + document.visibilityState);
+
+    function onBlur() { recordBootDiag("…押してから " + formatBootDiagMs(startMs) + " : 画面から目が離れました(blur。Chrome の確認の画面が出た印かもしれない)"); }
+    function onFocus() { recordBootDiag("…押してから " + formatBootDiagMs(startMs) + " : 画面に目が戻りました(focus)"); }
+    function onVisibility() { recordBootDiag("…押してから " + formatBootDiagMs(startMs) + " : 見え方 = " + document.visibilityState); }
+
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    const timers = [500, 1000, 2000, 3000, 5000, 10000, 20000].map(function (atMs) {
+        return setTimeout(function () {
+            recordBootDiag("…押してから " + atMs + "ms : まだ答えが無い / 画面に目が向いている " + document.hasFocus());
+        }, atMs);
+    });
+
+    function detach() {
+        timers.forEach(clearTimeout);
+        window.removeEventListener("blur", onBlur);
+        window.removeEventListener("focus", onFocus);
+        document.removeEventListener("visibilitychange", onVisibility);
+        if (activeRequestDiagDetach === detach) { activeRequestDiagDetach = null; }
+    }
+
+    activeRequestDiagDetach = detach;
+
+    return {
+
+        /** 頼む直前(DB を読んだ後)の、タップの有効期限を残します */
+        beforeRequest: function () {
+            recordBootDiag("…押してから " + formatBootDiagMs(startMs) + " : 許可を頼みます(requestPermission)。タップの有効期限 " +
+                           (activation ? (activation.isActive ? "まだ有効" : "切れている") : "調べられない"));
+        },
+
+        /** 答えが来た時。確認の画面が閉じた後の focus も残したいので、受け口は3秒後に外します */
+        stop: function (answerText) {
+            timers.forEach(clearTimeout);
+            recordBootDiag("…押してから " + formatBootDiagMs(startMs) + " : 答え = " + answerText);
+            setTimeout(detach, 3000);
+        }
+
+    };
+
+}
+
+let afterMenuDiagDone = false;
+
+/**
+ * メインメニューへ進んだ時に呼びます(1回の起動で1回だけ)。2秒おいてから(起動の重い所を避けて)、
+ * フォルダの鍵に尋ね直すと答えが返るか・曲のファイルを開けるかを調べます。
+ */
+function scheduleAfterMenuDiag(source) {
+
+    if (afterMenuDiagDone) { return; }
+
+    afterMenuDiagDone = true;
+
+    recordBootDiag("メインメニューへ進みました(" + source + "。起動から " + formatBootDiagMs(bootStartMs) + ")");
+
+    setTimeout(async function () {
+
+        await probeFolderHandleDiag("メインメニューの後");
+        await probeTrackHandlesDiag("メインメニューの後");
+
+    }, 2000);
+
+}
+
 async function init() {
 
     // 【開発用調査ログ】(v301)起動の見張り(上の説明)
     bootStartMs = performance.now();
+
+    // 【開発用調査ログ】(v303)前回までの起動の記録を🐛に出してから、今回の起動を書き始めます
+    showSavedBootDiag();
+    recordBootDiag("==== c014 起動(v303)==== " + describeBootEnv());
 
     logBootStage("① DB を開きます");
 
@@ -778,6 +1068,8 @@ async function init() {
 
         if (!setupShown && !appShown) {
             console.error("起動の見張り : " + (BOOT_WATCH_MS / 1000) + "秒たっても画面が出ません。最後に通った段 = " + bootStage);
+            // 【開発用調査ログ】(v303)
+            recordBootDiag("10秒たっても画面が出ません。最後に通った段 = " + bootStage);
         }
 
     }, BOOT_WATCH_MS);
@@ -799,6 +1091,9 @@ async function init() {
 
             // 【開発用調査ログ】(v301)
             logBootStage("③ 初期設定の印 = " + initCompleted + (initCompleted === true ? " → ルートB(2回目以降)" : " → ルートA(初期設定)"));
+
+            // 【開発用調査ログ】(v303)
+            recordBootDiag("DB を開けました(起動から " + formatBootDiagMs(bootStartMs) + ")。初期設定の印 = " + initCompleted);
 
             if (initCompleted === true) {
 
@@ -989,11 +1284,15 @@ const FOLDER_PERMISSION_REQUEST_HINT_MS = 10000;
 
 async function requestSavedMusicFolderPermissionAndNext() {
 
+    // 【開発用調査ログ】(v303)押した瞬間から、答えが来るまでを記録します(上の startPermissionRequestDiag)
+    const requestDiag = startPermissionRequestDiag();
+
     hideFolderRepick();
 
     const rootData = await getMusicFolderRoot();
 
     if (!rootData || !rootData.root_folder_handle) {
+        requestDiag.stop("フォルダの登録が無いので、初回の登録の画面へ");   // 【開発用調査ログ】(v303)
         showFolderSetupScreen("first");
         return;
     }
@@ -1021,11 +1320,17 @@ async function requestSavedMusicFolderPermissionAndNext() {
 
         console.error("Musicフォルダの許可を頼んで " + (FOLDER_PERMISSION_REQUEST_HINT_MS / 1000) + "秒たっても答えが返ってきません → 「フォルダを選び直す」を出しました");
 
+        // 【開発用調査ログ】(v303)
+        recordBootDiag("「フォルダを選び直す」を出しました(頼んで " + (FOLDER_PERMISSION_REQUEST_HINT_MS / 1000) + "秒、答えが無い)");
+
         showFolderRepick(["許可の確認が", "返ってきません。", "\n", "「フォルダを選び直す」で", "Music フォルダを選ぶと、", "ノリ注入のデータは", "そのままで使えます。"]);
 
     }, FOLDER_PERMISSION_REQUEST_HINT_MS);
 
     let permission = "";
+
+    // 【開発用調査ログ】(v303)
+    requestDiag.beforeRequest();
 
     try {
 
@@ -1035,6 +1340,9 @@ async function requestSavedMusicFolderPermissionAndNext() {
 
         answered = true;
         clearTimeout(hintTimer);
+
+        // 【開発用調査ログ】(v303)
+        requestDiag.stop("エラー " + (error && error.name) + " " + (error && error.message));
 
         console.error("Musicフォルダの許可を頼めませんでした :", error && error.name, error && error.message);
 
@@ -1047,6 +1355,9 @@ async function requestSavedMusicFolderPermissionAndNext() {
     answered = true;
     clearTimeout(hintTimer);
 
+    // 【開発用調査ログ】(v303)
+    requestDiag.stop(permission);
+
     console.log("Musicフォルダの許可の答え :", permission);
 
     if (permission === "granted") {
@@ -1055,7 +1366,10 @@ async function requestSavedMusicFolderPermissionAndNext() {
         ⚠️ 答えが遅れて返ってきた時、その間に「フォルダを選び直す」でメインメニューへ進んでいたら、
            二重にメインメニューを出さないようにします(起動設定の画面がまだ出ている時だけ進む)。
         */
-        if (isFolderSetupScreenShown()) { showMainMenu(); }
+        if (isFolderSetupScreenShown()) {
+            scheduleAfterMenuDiag("「前回設定を登録します」で許可");   // 【開発用調査ログ】(v303)
+            showMainMenu();
+        }
 
         return;
 
@@ -1124,9 +1438,14 @@ function watchLateFolderPermission(queryPromise) {
 
         console.log("Musicフォルダの許可の答えが、遅れて返ってきました :", state);
 
+        // 【開発用調査ログ】(v303)
+        recordBootDiag("遅れて返ってきた許可の答え = " + state + "(起動から " + formatBootDiagMs(bootStartMs) + ")");
+
         if (state === "granted" && isFolderSetupScreenShown() && folderSetupMode === "again") {
 
             console.log("遅れて「許可あり」が返ってきたので、メインメニューへ進みます");
+
+            scheduleAfterMenuDiag("遅れて「許可あり」が返った");   // 【開発用調査ログ】(v303)
 
             showMainMenu();
 
@@ -1135,6 +1454,9 @@ function watchLateFolderPermission(queryPromise) {
     }).catch(function (error) {
 
         console.error("Musicフォルダの許可の答えが、遅れて失敗で返ってきました :", error && error.name, error && error.message);
+
+        // 【開発用調査ログ】(v303)
+        recordBootDiag("遅れて失敗で返ってきた許可の答え = " + (error && error.name) + "(起動から " + formatBootDiagMs(bootStartMs) + ")");
 
     });
 
@@ -1218,6 +1540,10 @@ async function repickMusicFolderAndNext() {
 
     let dirHandle = null;
 
+    // 【開発用調査ログ】(v303)
+    const pickStartMs = performance.now();
+    recordBootDiag("「フォルダを選び直す」を押しました");
+
     try {
 
         dirHandle = await window.showDirectoryPicker({ mode: "read" });
@@ -1227,9 +1553,15 @@ async function repickMusicFolderAndNext() {
         // フォルダを選ぶ画面で「戻る」を押した時など(AbortError)。何もしません(もう一度押せる)
         console.log("Musicフォルダの選び直しをやめました :", error && error.name);
 
+        // 【開発用調査ログ】(v303)
+        recordBootDiag("…フォルダの選び直しをやめました(" + (error && error.name) + "・" + formatBootDiagMs(pickStartMs) + ")");
+
         return;
 
     }
+
+    // 【開発用調査ログ】(v303)
+    recordBootDiag("…フォルダを選びました : " + dirHandle.name + "(" + formatBootDiagMs(pickStartMs) + ")");
 
     showFolderRepick(["曲を", "見つけ直しています…"]);
 
@@ -1265,11 +1597,18 @@ async function repickMusicFolderAndNext() {
             " / 見つからなかった " + result.missing + " 曲(データは残したまま)"
         );
 
+        // 【開発用調査ログ】(v303)
+        recordBootDiag("…曲の鍵を差し替えました : フォルダの中 " + result.found + " 曲 / 差し替え " + result.updated + " 曲 / 見つからない " + result.missing + " 曲");
+        scheduleAfterMenuDiag("フォルダを選び直した");
+
         showMainMenu();
 
     } catch (error) {
 
         console.error("Musicフォルダの選び直しに失敗しました :", error && error.name, error && error.message);
+
+        // 【開発用調査ログ】(v303)
+        recordBootDiag("…フォルダの選び直しに失敗しました : " + (error && error.name) + " " + (error && error.message));
 
         showFolderRepick(["フォルダの選び直しに", "失敗しました。", "\n", "もう一度", "お試しください。"]);
 
@@ -1385,6 +1724,13 @@ async function startRouteB() {
 
           許可が残っている人(ほとんど)は、今までどおりボタン無しですぐメインメニュー。白い画面で待つのは最大1秒。
         */
+        // 【開発用調査ログ】(v303)オープニングの書き置きを、読む(=消す)前にそのまま残します
+        try {
+            recordBootDiag("オープニングの書き置き : " + (sessionStorage.getItem(EARLY_FOLDER_CHECK_KEY) || "なし"));
+        } catch (error) {
+            recordBootDiag("オープニングの書き置き : 読めない " + (error && error.name));
+        }
+
         const early = readEarlyFolderPermissionCheck();
 
         if (early && early.state !== "granted") {
@@ -1392,14 +1738,23 @@ async function startRouteB() {
             // 【開発用調査ログ】(v301)
             logBootStage("⑥ フォルダの許可 = " + early.state + "(起動オープニングで確かめた)→ 「前回設定を登録します」の画面");
 
+            // 【開発用調査ログ】(v303)
+            recordBootDiag("フォルダの許可 = " + early.state + "(オープニングで確かめた)→ 「前回設定を登録します」の画面(起動から " + formatBootDiagMs(bootStartMs) + ")");
+
             showFolderSetupScreen("again");
 
             // ⓒ 念のためもう一度尋ね、遅れて「許可あり」が返ってきたら自動で進みます
             watchLateFolderPermission(dirHandle.queryPermission({ mode: "read" }));
 
+            // 【開発用調査ログ】(v303)曲の鍵も答えないかを、裏で調べます(調べるだけ)
+            probeTrackHandlesDiag("「前回設定を登録します」の画面");
+
             return;
 
         }
+
+        // 【開発用調査ログ】(v303)
+        const queryStartMs = performance.now();
 
         const queryPromise = dirHandle.queryPermission({ mode: "read" });
 
@@ -1409,8 +1764,13 @@ async function startRouteB() {
         logBootStage("⑥ フォルダの許可 = " + permission + (early ? "(起動オープニングでは granted)" : "") +
                      (permission === "granted" ? " → メインメニュー" : " → 「前回設定を登録します」の画面"));
 
+        // 【開発用調査ログ】(v303)
+        recordBootDiag("フォルダの許可 = " + permission + "(c014 で尋ねた・" + formatBootDiagMs(queryStartMs) + "。" +
+                       (early ? "オープニングでは granted" : "オープニングの結果なし") + ")");
+
         // 権限が残っている場合は、そのままメインメニューへ進む
         if (permission === "granted") {
+            scheduleAfterMenuDiag("尋ねたら許可あり");   // 【開発用調査ログ】(v303)
             showMainMenu();
             return;
         }
@@ -1419,6 +1779,9 @@ async function startRouteB() {
         // ここでは requestPermission() は呼ばない
         // ユーザー操作が必要なので、2回目以降用の起動設定画面を表示する
         showFolderSetupScreen("again");
+
+        // 【開発用調査ログ】(v303)曲の鍵も答えないかを、裏で調べます(調べるだけ)
+        probeTrackHandlesDiag("「前回設定を登録します」の画面");
 
         if (permission === "timeout") {
 
@@ -1433,6 +1796,9 @@ async function startRouteB() {
 
         // 【開発用調査ログ】(v301)
         console.error("起動の見張り : " + bootStage + " の所でエラー :", error && (error.name || error), error && error.message);
+
+        // 【開発用調査ログ】(v303)
+        recordBootDiag("エラー(" + bootStage + " の所): " + (error && (error.name || error)) + " " + (error && error.message));
 
         alert(error);
 
