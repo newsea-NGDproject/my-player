@@ -3,110 +3,33 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-<!-- PWA設定 -->
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#007aff">
+<meta name="theme-color" content="#000000">
 
-<title>NoriRun DBクリア</title>
+<!--
+======================================================================
+ dbclr.html ── (v305 から)c014.html へ送るだけのページ
+
+ v304 までは、起動オープニングの後に必ず通る「NoriRun DBクリア」(開発用)の画面でした。
+ v305 で起動の画面を c014 の1枚にまとめ(竹弘 2026-11-29「1本化実施しましょう」)、DBクリアは
+ c014.html の🐛のパネルの「DBクリア」(確かめ2回・読み込み直してから消す)へ引っ越しました。
+
+ 【なぜファイルを消さずに残すのか】
+   古い版(v304 まで)を開いた1回目は、端末にしまってある古い c011.html が動き、5秒後にここへ移ってきます。
+   その途中で新しい版に入れ替わると、ここが見つからずに「ページがありません」になってしまうので、
+   「c014.html へ送るだけ」の形で残し、sw.js の ASSETS にも入れておきます(c011.html と同じ理由)。
+   ⚠️ 本番リリース前(みんなが v305 以降に上がった後)に消してよい(CLAUDE.md「本番リリース前に削除するもの」)。
+======================================================================
+-->
+<title>ノリRun (v305)</title>
 
 <style>
-body{
-    margin:0;
-    width:100%;
-    height:100vh;
-    display:flex;
-    justify-content:center;
-    align-items:center;
-    background:#000;
-    color:#fff;
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-}
-
-.box{
-    text-align:center;
-}
-
-button{
-    margin-top:20px;
-    padding:16px 32px;
-    font-size:1.1rem;
-    border:none;
-    border-radius:12px;
-    background:#ff3b30;
-    color:#fff;
-    font-weight:bold;
-}
-#skip-btn {
-    margin-top: 15px;
-    background: #8e8e93;
-    color: white;
-    border: none;
-    padding: 16px 35px;
-    font-size: 1rem;
-    font-weight: bold;
-    border-radius: 30px;
-    cursor: pointer;
-}
+html, body{ margin:0; height:100%; background:#000; }
 </style>
 </head>
-
 <body>
-
-<div class="box">
-    <h1>NoriRun DBクリア</h1>
-    <p>テスト用に IndexedDB を削除します。</p>
-
-    <button id="clear-btn">DBをクリアする</button>
-    <button id="skip-btn">DBクリアせずに進む</button>
-
-    <p id="message"></p>
-</div>
-
 <script>
-document.getElementById("clear-btn").addEventListener("click", function () {
-
-    const result = confirm("NoriRunDBを削除します。よろしいですか？");
-
-    if (!result) {
-        return;
-    }
-
-    const request = indexedDB.deleteDatabase("NoriRunDB");
-
-    request.onsuccess = function () {
-        document.getElementById("message").textContent =
-            "DBクリア完了。c012.htmlへ移動します。";
-
-        setTimeout(function () {
-            location.href = "c014.html";
-        }, 1000);
-    };
-    request.onerror = function () {
-        document.getElementById("message").textContent =
-            "DBクリアに失敗しました。";
-    };
-
-    request.onblocked = function () {
-        document.getElementById("message").textContent =
-            "⚠️ 他のNoriRun画面が開いています。閉じてから再実行してください。";
-    };
-
-});
-
-// ------------------------------
-// DBクリアをしないで次へ進む
-// ------------------------------
-document.getElementById("skip-btn").onclick = function () {
-
-// DBは削除しない
-// そのまま c014 に進む
-// (v77より、初期設定は c014 の中に入ったため c012 は経由しない)
-    location.href = "c014.html";
-
-};
-
+location.replace("c014.html");
 </script>
-
 </body>
 </html>

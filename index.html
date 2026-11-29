@@ -9,6 +9,17 @@
     <meta name="theme-color" content="#007aff">
     <title>ノリRun</title>
 
+    <!--
+        アプリの入口です(manifest.json の start_url)。Service Worker を登録してから、アプリ本体へ移ります。
+
+        (v305)行き先を c011.html(起動オープニング)から c014.html に変えました。
+        起動の画面を c014 の1枚にまとめたためです(竹弘 2026-11-29「1本化実施しましょう」)。
+        オープニングは c014 の中(js/opening.js)で出ます。v304 までの流れ:
+            index.html → c011.html(オープニング5秒)→ dbclr.html(開発用の DBクリア)→ c014.html
+        v305 から:
+            index.html → c014.html(オープニング → 初期設定 / メインメニュー)
+        ⚠️ c011.html・dbclr.html は、古い版から上がってくる途中の行き先として「c014 へ送るだけ」の形で残しています。
+    -->
     <script>
     /* サービスワーカーの登録スクリプト（PWA化用）*/
     if ('serviceWorker' in navigator) {
@@ -19,16 +30,23 @@
 
             console.log("Service Worker登録完了");
 
-            /* Service Worker登録完了後に
-               起動オープニング(c011.html)へ移動する */
-            window.location.href = "c011.html";
+            /* Service Worker登録完了後に、アプリ本体(c014.html)へ移動する(v305) */
+            window.location.href = "c014.html";
+        })
+        .catch(function (error) {
+
+            /*
+            (v305)登録に失敗しても、アプリ本体へは進みます(v304 までは失敗するとこの画面のまま止まっていた)。
+            圏外で使うための仕組み(キャッシュ)が無いだけで、アプリそのものは動きます。
+            */
+            console.error("Service Worker登録に失敗しました :", error);
+            window.location.href = "c014.html";
         });
     } else {
 
-        /* Service Worker非対応ブラウザでも
-           起動オープニングへ進む */   
-        window.location.href = "c011.html";
-    
+        /* Service Worker非対応ブラウザでも、アプリ本体へ進む(v305) */
+        window.location.href = "c014.html";
+
     }
     </script>
 

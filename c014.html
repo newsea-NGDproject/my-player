@@ -473,10 +473,21 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <meta name="theme-color" content="#00a2ff">
 
-    <!-- ブラウザタイトル -->
+    <!--
+        ブラウザタイトル
+
+        ⚠️ (v305)先頭を「ノリRun」にして、版番号はその後ろにしました(c011.html の題名と同じ形)。
+        c011.html にあった注意書き(v193):このタイトルは「アプリ名の予備」でもある。竹弘が「ホーム画面に追加」を
+        押す時にブラウザが見ているページの題名(title)から、アイコンの登録がうまくいかなかった時に Android が
+        アプリ名を取る(v192 まで先頭が「NoriRun」だったので、ホーム画面に NoriRun と出た)。名前は長いと途中で
+        切られるので、先頭が違うと切られた時に別名になる。
+        v304 までは、起動するとまず c011(オープニング)のページに居たのでそちらの題名が使われていたが、v305 から
+        オープニングもこのページの中(1本化)なので、ここが「ホーム画面に追加」の時に見ているページになる。
+        版番号は今までどおり、変更のたびに上げる(CLAUDE.md「バージョン番号ルール」)。
+    -->
     <title>
 
-        (v304)ノリRun
+        ノリRun (v305)
         メインメニュー
 
     </title>
@@ -2948,7 +2959,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         }
 
         /* ======================================================
-           (v302)起動設定の画面:許可が戻らない時の一言と「フォルダを選び直す」
+           (v302)起動設定の画面:許可が戻らない時の一言と「Musicフォルダを再設定」(v303 までの名前は「フォルダを選び直す」)
         ====================================================== */
         /*
         「前回設定を登録します」の下に、うまくいかなかった時だけ出します(js/setup.js の showFolderRepick)。
@@ -8846,8 +8857,75 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <link rel="stylesheet" href="css/setup.css">
 
+    <!--
+        (v305)起動オープニングの見た目。c011.html から引っ越した(中身は c011 の v198 のまま)。
+        ページを開いた最初の一瞬から黒い板を被せるため、<head> で読み込みます。
+    -->
+    <link rel="stylesheet" href="css/opening.css">
+
 </head>
 <body>
+
+<!--
+================================================================
+ (v305)起動オープニング(ノッて・走る・プレイヤー / ノリRun)
+================================================================
+ c011.html(起動オープニングの別のページ)から引っ越しました(竹弘 2026-11-29「1本化実施しましょう」)。
+ 画面いっぱいの黒い板で、開いた瞬間から出ています。その下で起動の処理(js/setup.js の init)が走り、
+ 5秒たったら js/opening.js が板を薄くして消します。読み込み直した時も毎回出します(竹弘の決めた形)。
+ 見た目は css/opening.css。id は c014 のほかの部品とぶつからないよう、頭に opening- を付けています。
+
+ aria-hidden="true" … 画面を読み上げる機能に、この飾りの板を読ませないための指定です。
+================================================================
+-->
+<div id="opening" aria-hidden="true">
+
+    <div class="splash">
+
+        <!--
+            メインタイトル部分です。文字と絵文字を1セットにしてあります。
+              opening-step1:ノッて + 🕺 / opening-step2:走る + 🏃 / opening-step3:プレイヤー + 📱
+            js/opening.js が順番に show クラスを付けて表示します。
+        -->
+        <div class="main-title">
+
+            <span id="opening-step1" class="fade-item title-block">
+                <span class="title-word">ノッて</span>
+                <span class="emoji">🕺</span>
+            </span>
+
+            <span id="opening-step2" class="fade-item title-block">
+                <span class="title-word">走る</span>
+                <span class="emoji">🏃‍♂️</span>
+            </span>
+
+            <span id="opening-step3" class="fade-item title-block">
+                <span class="title-word">プレイヤー</span>
+                <span class="emoji">📱</span>
+            </span>
+
+        </div>
+
+        <!-- ロゴ部分です。「ノリ」と「Run」を分けることで、ノリ → Run の順番で表示できます -->
+        <div class="logo">
+            <span id="opening-nori" class="fade-item logo-nori">ノリ</span>
+            <b id="opening-run" class="fade-item logo-run">Run</b>
+        </div>
+
+        <!-- 下部テキストです。2行まとめて最後にふわっと表示します -->
+        <div id="opening-bottom" class="fade-item soft-fade">
+            <div class="sub-title">
+                Music Player NoriRun
+            </div>
+
+            <div class="footer">
+                TOKYO JAPAN since 2026
+            </div>
+        </div>
+
+    </div>
+
+</div>
 
 <!--
 ================================================================
@@ -8942,7 +9020,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             再設定すると、登録済みの曲の鍵だけを新しいフォルダから見つけ直します。ノリ注入のデータなどは残ります。
             出し入れは js/setup.js の showFolderRepick / hideFolderRepick。
             (v304)起動で答えが返らないと分かった時は、「前回設定を登録します」を隠してこれだけを出す
-            (js/setup.js の showFolderSetupScreen("resetup")。見た目は下の .folder-resetup)。
+            (js/setup.js の showFolderSetupScreen("resetup")。見た目は head の CSS の .folder-resetup)。
         -->
         <p id="folder-again-note" style="display:none;"></p>
         <button id="folder-repick-btn" style="display:none;">📁 Musicフォルダを再設定</button>
@@ -11544,8 +11622,18 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     }
     #debug-log-copy,
     #debug-log-clear,
+    #debug-log-dbclear,
     #debug-log-toggle{
         width:auto; margin-top:0; padding:4px 12px; font-size:0.75rem;
+    }
+    /*
+    (v305)DBクリア(dbclr.html から引っ越し)。消すと戻せないので、ほかのボタンと見分けが付くよう赤にします。
+    幅が足りない画面でも並ぶよう、左右の内側の余白を少し狭くします。
+    */
+    #debug-log-dbclear{
+        padding:4px 8px;
+        background:#ff3b30;
+        color:#fff;
     }
     #debug-log-body{
         flex:1; overflow-y:auto; padding:6px 10px;
@@ -11579,7 +11667,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     }
     #debug-log-panel.minimized #debug-log-body,
     #debug-log-panel.minimized #debug-log-copy,
-    #debug-log-panel.minimized #debug-log-clear{
+    #debug-log-panel.minimized #debug-log-clear,
+    #debug-log-panel.minimized #debug-log-dbclear{
         display:none;
     }
     #debug-log-panel.minimized #debug-log-header{
@@ -11594,6 +11683,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         <span>
             <button id="debug-log-copy">コピー</button>
             <button id="debug-log-clear">クリア</button>
+            <!-- (v305)DBクリア(NoriRunDB を消す。dbclr.html から引っ越し)。下の script の「DBクリア」の説明 -->
+            <button id="debug-log-dbclear">DBクリア</button>
             <button id="debug-log-toggle">▲</button>
         </span>
     </div>
@@ -11717,6 +11808,82 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     document.getElementById("debug-log-clear").onclick = function(){
         logBody.innerHTML = "";
     };
+
+    /*
+    ---- (v305)DBクリア(dbclr.html から引っ越し)----
+
+    v304 までは、起動オープニング(c011)の後に必ず dbclr.html(DBクリアの画面)を通っていました。
+    起動の画面を c014 の1枚にまとめた(竹弘 2026-11-29「1本化実施しましょう」)ので、試験で DB を作り直す
+    ためのボタンを、この🐛のパネルへ移しました(竹弘と決めた「確かめ2回」)。
+    起動のたびに DBクリアの画面を通らなくなるので、押し間違えてノリ注入のデータを消す事故も起きにくくなります
+    (2026-11-29、S20 で DBCLR をしてノリ注入のデータが消えた)。
+
+    【なぜ、その場で消さずに「読み込み直してから消す」のか】
+        DB(IndexedDB)は、開いている人がいると消せません(消す頼みが待たされる = blocked)。
+        このページは動いている間、あちこちで DB を開くので、その場で消すと待たされたまま止まることがあります。
+        そこで、消す約束(sessionStorage の DB_CLEAR_ON_BOOT_KEY)を置いて読み込み直し、次の起動の
+        いちばん最初(このスクリプト。js/ のどれよりも先に動く)で消します。消す頼みの後に来る「DB を開く」頼みは、
+        消し終わるまで順番を待つ決まり(IndexedDB の決まり)なので、消し終わってから空の DB で初期設定が始まります。
+    ⚠️ ほかのタブでノリRun が開いていると、そのタブが DB を開いているので消せません(blocked)。その時は知らせます。
+    ⚠️ 消えるのは DB(ノリ注入のデータ・お気に入り・曲順・設定 ぜんぶ)。起動の記録の帳面(localStorage)は残ります。
+    ⚠️ 本番リリース前に、この🐛のブロックごと消す(CLAUDE.md「本番リリース前に削除するもの」)。
+    */
+    const DB_CLEAR_ON_BOOT_KEY = "norirun_dbclear_on_boot";
+
+    document.getElementById("debug-log-dbclear").onclick = function(){
+
+        // confirm は「OK / キャンセル」を出して、OK なら true を返す命令です。2回確かめます(押し間違えの事故を防ぐため)
+        if(!confirm("【開発用】NoriRunDB を消します。\nノリ注入のデータ・お気に入り・曲順・設定がすべて消えます。\nよろしいですか?")){ return; }
+        if(!confirm("本当に消しますか?(元に戻せません)\nOK を押すと、読み込み直してから消し、初期設定から始まります。")){ return; }
+
+        try{
+            sessionStorage.setItem(DB_CLEAR_ON_BOOT_KEY,"1");
+        }
+        catch(error){
+            alert("DBクリアの準備に失敗しました : " + (error && error.name));
+            return;
+        }
+
+        console.log("【開発用】DBクリア : 読み込み直してから NoriRunDB を消します");
+
+        // location.reload() は「このページを読み込み直す」命令です
+        location.reload();
+
+    };
+
+    (function clearDbIfRequested(){
+
+        let requested = false;
+
+        try{
+            requested = sessionStorage.getItem(DB_CLEAR_ON_BOOT_KEY) === "1";
+            sessionStorage.removeItem(DB_CLEAR_ON_BOOT_KEY);   // 1回だけ(次の読み込み直しでまた消さないように)
+        }
+        catch(error){
+            requested = false;
+        }
+
+        if(!requested){ return; }
+
+        console.log("【開発用】DBクリア : NoriRunDB を消します");
+
+        const request = indexedDB.deleteDatabase("NoriRunDB");
+
+        request.onsuccess = function(){
+            console.log("【開発用】DBクリア : NoriRunDB を消しました → 初期設定から始まります");
+        };
+
+        request.onerror = function(){
+            console.error("【開発用】DBクリア : 消せませんでした :",request.error && request.error.name);
+            alert("DBクリアに失敗しました。");
+        };
+
+        request.onblocked = function(){
+            console.error("【開発用】DBクリア : ほかのノリRun の画面(タブ)が DB を開いているので、消すのを待っています");
+            alert("⚠️ ほかのノリRun の画面(タブ)が開いています。\nそちらを閉じると、DBクリアが進みます。");
+        };
+
+    })();
 
     /*
     「コピー」ボタン(2026-08-22追加)。
@@ -12280,6 +12447,13 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     config.js より前でもいけません(2枚のデッキをあちらで掴むため)。
 -->
 <script src="js/deck.js"></script>
+
+<!--
+    (v305)起動オープニング(ノッて・走る・プレイヤー / ノリRun)。c011.html から引っ越した。
+    読み込んだその場で動き出すので、できるだけ早く(deck.js の決まり「config.js のすぐ後」を守ったうえで、その次)。
+    使うのは <body> のいちばん上の #opening だけで、ほかの js のものは使わない(読み込み順に縛られない)。
+-->
+<script src="js/opening.js"></script>
 <!--
     (v290)mp3 を MP4 に詰め替えて鳴らす道具(途中へ飛んでも拍がずれないように)。
     js/player.js・js/connect.js が、曲を載せる前に呼びます。読み込んだその場では何も呼ばないので、

@@ -1,11 +1,13 @@
-const CACHE_NAME = 'norirun-v304';
+const CACHE_NAME = 'norirun-v305';
 
 const ASSETS = [
   'index.html',
+
+  // (v305)起動の画面を c014 の1枚にまとめた。dbclr.html・c011.html は「c014 へ送るだけ」のページとして残す
+  // (古い版から上がってくる1回目に、古い c011 / dbclr から移ってくるため。本番リリース前に消してよい)。
+  // c012.html・c013.html は v77 からどこからも呼ばれていなかったので、ファイルごと消した。
   'dbclr.html',
   'c011.html',
-  'c012.html',
-  'c013.html',
   'c014.html',
   'manifest.json',
   'icon-192.png',
@@ -35,9 +37,11 @@ const ASSETS = [
   // オフラインでメインメニューが動かなくなる。
   // 初期設定画面のデザイン。v77で c012.html から移設した。
   'css/setup.css',
+  'css/opening.css',    // (v305)起動オープニングの見た目(c011.html から引っ越し)
 
   'js/config.js',
   'js/deck.js',
+  'js/opening.js',      // (v305)起動オープニング(c011.html から引っ越し)
   'js/mp3-remux.js',    // (v290)mp3 を MP4 に詰め替える
   'js/db.js',
   'js/setup.js',
