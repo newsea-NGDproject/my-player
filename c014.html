@@ -476,7 +476,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- ブラウザタイトル -->
     <title>
 
-        (v301)ノリRun
+        (v302)ノリRun
         メインメニュー
 
     </title>
@@ -2945,6 +2945,49 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             font-size:0.72rem;
             color:var(--text-sub);
             text-align:center;
+        }
+
+        /* ======================================================
+           (v302)起動設定の画面:許可が戻らない時の一言と「フォルダを選び直す」
+        ====================================================== */
+        /*
+        「前回設定を登録します」の下に、うまくいかなかった時だけ出します(js/setup.js の showFolderRepick)。
+        ほかの起動設定の画面の見た目は css/setup.css にあります(このファイルでは触っていない)。
+        */
+        #setup-screen #folder-again-note{
+            margin:0 0 16px 0;
+            padding:0 8px;
+
+            font-size:0.95rem;
+            line-height:1.7;
+            text-align:center;
+        }
+
+        /* 文言は意味の塊で折り返します(手本は .exclude-box .text-chunk) */
+        #setup-screen #folder-again-note .text-chunk{
+            display:inline-block;
+        }
+
+        /*
+        「前回設定を登録します」(青い塗りのボタン)より控えめに見せるため、白地に青の枠にします。
+        先に試してほしいのは「前回設定を登録します」の方だからです。
+        */
+        #setup-screen #folder-repick-btn{
+            padding:14px 32px;
+
+            background:#ffffff;
+            color:#007aff;
+            border:2px solid #007aff;
+            border-radius:30px;
+
+            font-size:1.05rem;
+            font-weight:bold;
+
+            cursor:pointer;
+        }
+
+        #setup-screen #folder-repick-btn:active{
+            transform:scale(0.96);
         }
 
         /*
@@ -8866,6 +8909,16 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         </div>
 
         <button id="folder-btn">Musicフォルダを登録する</button>
+
+        <!--
+            (v302)「前回設定を登録します」で許可が戻らなかった時だけ出す、一言と「フォルダを選び直す」。
+            長く使っていなかった端末で、Chrome が Musicフォルダの許可の状態を答えなくなることがある
+            (2026-11-29 XPERIA。js/scanner.js の queryFolderPermissionWithin の説明)。
+            選び直すと、登録済みの曲の鍵だけを新しいフォルダから見つけ直します。ノリ注入のデータなどは残ります。
+            出し入れは js/setup.js の showFolderRepick / hideFolderRepick。
+        -->
+        <p id="folder-again-note" style="display:none;"></p>
+        <button id="folder-repick-btn" style="display:none;">📁 フォルダを選び直す</button>
     </div>
 
 </div>

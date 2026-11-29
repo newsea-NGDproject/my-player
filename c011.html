@@ -25,7 +25,7 @@
     ※ 旧「cNNN-vX.Y-bsNN」形式はCLAUDE.mdで廃止済みなので、
       あわせて今の形に直しました。
 -->
-<title>ノリRun (v198) 起動OP</title>
+<title>ノリRun (v302) 起動OP</title>
 
 <style>
 /* 全体設定 */
@@ -480,6 +480,148 @@ setTimeout(function () {
 */
 
 });
+</script>
+
+<script>
+/*
+======================================================================
+ (v302)起動オープニングの裏で、Musicフォルダの許可を先に確かめておく
+
+ 【なぜ】
+   2026-11-29、長く使っていなかった XPERIA・S20 で、ノリRun が真っ白のまま起動しなかった。
+   Musicフォルダの鍵に「読む許可はある?」と尋ねる命令(queryPermission)の答えを、Chrome が返さなかったため
+   (くわしくは js/scanner.js の queryFolderPermissionWithin)。
+   竹弘と決めた形(2026-11-29):このオープニングは数秒かかるので、その裏で1秒まで確かめておく。
+   c014(メインメニュー)へ移った時に結果が分かっていれば、「切れている」「答えが無い」時は、待たずにすぐ
+   「前回設定を登録します」の画面を出せる(js/setup.js の startRouteB の ⓐ)。
+   許可が残っていれば、今までどおりそのままメインメニュー。
+
+ 【結果の置き場所】
+   sessionStorage(このタブを閉じるまで残る、小さな書き置き)の NORI_EARLY_CHECK_KEY に、
+       { state:"granted" | "prompt" | "denied" | "timeout" | "error" | "no-db" | "not-setup" | "no-folder", at:時刻 }
+   を置く。c014 は読んだら消す(読み込み直した時に古い結果を使わないため)。
+   ⚠️ 名前は js/setup.js の EARLY_FOLDER_CHECK_KEY と必ず同じにすること。
+
+ 【⚠️⚠️ DB を作らない】
+   初めての起動では、まだ DB(NoriRunDB)がありません。ここで普通に開くと、中身の棚(ストア)の無い空の DB が
+   できてしまい、c014 が棚を作れなくなります(棚を作れるのは「DB がまだ無い時」だけのため。js/db.js の
+   openNoriRunDB の onupgradeneeded)。そうなるとアプリが動き出せません。
+   → onupgradeneeded(= DB がまだ無い)が来たら、作るのを取りやめます(transaction.abort())。
+     取りやめると、開く頼みは失敗で返り(onerror)、DB は作られません。結果は "no-db"。
+
+ 【⚠️ ここで確かめても、c014 でも確かめ直す】
+   タブを開き直した・読み込み直した時は、このオープニングを通らずに c014 が開くためです(c014 は1秒まで待つ)。
+   ここの結果は「先に分かっていれば待たずに済む」ためのもので、無くても c014 だけで正しく動きます。
+
+ ⚠️ このページの見た目(オープニング)には一切触れていません。
+======================================================================
+*/
+(function () {
+
+    // ⚠️ js/setup.js の EARLY_FOLDER_CHECK_KEY と同じ名前
+    const NORI_EARLY_CHECK_KEY = "norirun_folder_permission_early";
+
+    // 答えを待つのは1秒まで(js/scanner.js の FOLDER_PERMISSION_QUERY_TIMEOUT_MS と同じ。竹弘と決めた「A」)
+    const NORI_EARLY_CHECK_WAIT_MS = 1000;
+
+    function saveResult(state, detail) {
+
+        try {
+
+            sessionStorage.setItem(NORI_EARLY_CHECK_KEY, JSON.stringify({ state: state, detail: detail || "", at: Date.now() }));
+
+        } catch (error) {
+            // 書き置きが使えない時は何もしない(c014 が自分で確かめる)
+        }
+
+    }
+
+    // 前の起動の書き置きが残っていれば、先に消します
+    try { sessionStorage.removeItem(NORI_EARLY_CHECK_KEY); } catch (error) { /* 何もしない */ }
+
+    if (!window.indexedDB) { return; }
+
+    /*
+    版番号を付けずに開きます(今ある版のまま開く)。js/db.js の DB_VERSION を将来上げても、ここを直さずに済むためです
+    (版を書くと、DB の方が新しい時にいつも失敗して、先に確かめる意味がなくなる)。
+    DB がまだ無い時だけ、版 1 で作りかけになり onupgradeneeded が来ます → 下で取りやめます。
+    */
+    const request = indexedDB.open("NoriRunDB");
+
+    // DB がまだ無い(初めての起動)→ 作らずに取りやめる(上の【⚠️⚠️ DB を作らない】)
+    request.onupgradeneeded = function () {
+        request.transaction.abort();
+    };
+
+    request.onerror = function () {
+        saveResult("no-db");
+    };
+
+    request.onsuccess = function () {
+
+        const db = request.result;
+
+        let tx = null;
+
+        try {
+            tx = db.transaction(["settings", "folder_roots"], "readonly");
+        } catch (error) {
+            // 棚が無い(作りかけの DB など)→ c014 に任せる
+            db.close();
+            saveResult("no-db", error && error.name);
+            return;
+        }
+
+        const initRequest = tx.objectStore("settings").get("init_completed");
+        const rootRequest = tx.objectStore("folder_roots").get("root_music");
+
+        tx.oncomplete = function () {
+
+            db.close();
+
+            if (initRequest.result !== true) { saveResult("not-setup"); return; }
+
+            const root = rootRequest.result;
+
+            if (!root || !root.root_folder_handle) { saveResult("no-folder"); return; }
+
+            /*
+            ここからが本題:許可を尋ねて、1秒まで答えを待ちます。
+            Promise.resolve().then(…) で包んでいるのは、鍵が壊れていて queryPermission がその場でエラーを
+            投げた時も、下の catch で受け止めるためです。
+            */
+            let decided = false;
+
+            const timer = setTimeout(function () {
+                if (decided) { return; }
+                decided = true;
+                saveResult("timeout");
+            }, NORI_EARLY_CHECK_WAIT_MS);
+
+            Promise.resolve().then(function () {
+                return root.root_folder_handle.queryPermission({ mode: "read" });
+            }).then(function (state) {
+                if (decided) { return; }
+                decided = true;
+                clearTimeout(timer);
+                saveResult(state);
+            }).catch(function (error) {
+                if (decided) { return; }
+                decided = true;
+                clearTimeout(timer);
+                saveResult("error", error && error.name);
+            });
+
+        };
+
+        tx.onerror = function () {
+            db.close();
+            saveResult("no-db", tx.error && tx.error.name);
+        };
+
+    };
+
+})();
 </script>
 </body>
 </html>
