@@ -476,7 +476,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- ブラウザタイトル -->
     <title>
 
-        (v295)ノリRun
+        (v296)ノリRun
         メインメニュー
 
     </title>
@@ -3628,6 +3628,13 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
         position:relative は、読み直した鮮明な絵(.jacket-big-hd)を
         この枠の中にぴったり重ねるための基準です(v257)。
+
+        (v296)枠の中でジャケをピンチで拡大・縮小できます(js/jacket.js の「3-5.」)。
+        ⚠️ overflow:hidden … 拡大した絵の、枠からはみ出した外側を見せません(枠の大きさは変えない)。
+        ⚠️ touch-action:none … この枠の中の指の動きを、ブラウザが画面の拡大やスクロールに
+           使わないようにする指定です。2本指の動きを js/jacket.js がそのまま受け取るためです。
+           1本指のタップ(click)は、今までどおり届きます。
+           (v262 からカメラの最中だけ付けていた #jacket-big.jacket-big-live の同じ指定は、そのまま残しています)
         */
         #jacket-big{
             box-sizing:border-box;
@@ -3641,13 +3648,37 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
             /* 中身より縮まないように */
             flex-shrink:0;
+
+            touch-action:none;
         }
 
+        /*
+        (v296)枠の中の2枚の絵(DB の絵と、読み直した鮮明な絵)に、同じ拡大を付けます。
+
+        js/jacket.js(applyJacketZoom)が、枠の CSS 変数に倍率と場所を入れます:
+
+            --jacket-zoom-scale … 倍率(1 = 枠いっぱい)
+            --jacket-zoom-x / -y … 絵の左上を、枠の内側の左上からどれだけずらすか(px)
+
+        var(名前, 初めの値)は「変数が無い時は初めの値を使う」書き方です。変数が入る前(起動した直後)も
+        1倍・ずれ 0 になります。
+        ⚠️ transform-origin:0 0 … 拡大の中心を、絵の左上にします。js/jacket.js の計算
+           (絵の上の点 p は、画面では「倍率 × p + ずれ」に来る)は、この前提で書いてあります。変えないこと。
+        ⚠️ 2枚とも同じ変数を読むので、いつもぴったり重なったまま動きます。どちらか片方だけに
+           transform を書くと、拡大した時に2枚がずれて二重に見えます。
+        ⚠️ transform は絵の「見え方」だけを変え、並び(レイアウト)は変えません。だから枠の大きさも、
+           曲名・ボタンの場所も動きません。
+        */
         .jacket-big-img{
             width:100%;
             height:100%;
             object-fit:cover;
             display:block;
+
+            transform-origin:0 0;
+            transform:
+                translate(var(--jacket-zoom-x,0px),var(--jacket-zoom-y,0px))
+                scale(var(--jacket-zoom-scale,1));
         }
 
         /*
@@ -3673,10 +3704,33 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
             opacity:0;
             transition:opacity 0.45s ease;
+
+            /* (v296)上の .jacket-big-img と同じ拡大(くわしくはあちらのコメント) */
+            transform-origin:0 0;
+            transform:
+                translate(var(--jacket-zoom-x,0px),var(--jacket-zoom-y,0px))
+                scale(var(--jacket-zoom-scale,1));
         }
 
         .jacket-big-hd.jacket-big-hd-on{
             opacity:1;
+        }
+
+        /*
+        (v296)拡大している時にタップして1倍へ戻す時だけ、するっと(0.25秒で)戻します。
+        js/jacket.js の resetJacketZoom が、戻している間だけ枠に印(jacket-zoom-easing)を付けます。
+
+        ⚠️ 0.25s は js/jacket.js の JACKET_ZOOM_EASE_MS(250)と同じ数字です。片方だけ変えないこと。
+        ⚠️ 指で動かしている間は印が無いので、transition は効きません(効くと、絵が指に遅れて付いてくる)。
+        ⚠️ 鮮明な絵は、ふわっと出す opacity の transition を持っているので、2つを並べて書きます
+           (transition を1つだけ書くと、もう片方が消えるため)。
+        */
+        #jacket-big.jacket-zoom-easing .jacket-big-img{
+            transition:transform 0.25s ease;
+        }
+
+        #jacket-big.jacket-zoom-easing .jacket-big-hd{
+            transition:opacity 0.45s ease, transform 0.25s ease;
         }
 
         /*
