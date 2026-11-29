@@ -53,11 +53,49 @@
 */
 
 
+/*
+【開発用調査ログ】(v301)DB を開く頼みが、この時間(ms)たっても返ってこなければ🐛に出します。
+
+竹弘の報告(2026-11-29):v278 のまま使っていなかった XPERIA・S20 を v300 にすると、真っ白のまま起動しない。
+起動の最初の一歩(DB を開いて「初期設定は済んだか」を見る所)で止まっている見込みなので、
+DB を開く頼みが返ってこない(待たされたまま)のかを確かめるためです。ふつうは 0.1秒もかかりません。
+*/
+const DB_OPEN_SLOW_MS = 5000;
+
 function openNoriRunDB(){
 
     return new Promise(function(resolve,reject){
 
         const request = indexedDB.open(DB_NAME,DB_VERSION);
+
+        /*
+        【開発用調査ログ】(v301)開く頼みが返ってくるまでの見張り(上の DB_OPEN_SLOW_MS)。
+        成功・失敗のどちらかが返ったら、止めます(settled)。
+        */
+        let settled = false;
+        const openStartMs = performance.now();
+
+        const slowTimer = setTimeout(function(){
+
+            if(!settled){
+                console.error(
+                    "【開発用調査ログ】(v301)NoriRunDB を開く頼みが " + (DB_OPEN_SLOW_MS / 1000) +
+                    "秒たっても返ってきません(ほかのタブ・DB を消す頼みの保留・ブラウザの DB の不調を疑う)"
+                );
+            }
+
+        },DB_OPEN_SLOW_MS);
+
+        /*
+        (v301)onblocked は「ほかのタブが古い版の DB を開いたままなので、版を上げられずに待たされている」時に呼ばれます。
+        ノリRun は DB の版(DB_VERSION)を 1 から上げたことが無いので、ふつうは起きません。
+        v300 までは受け口が無く、起きても何も分かりませんでした。起きたら🐛に出します(待つのはそのまま)。
+        */
+        request.onblocked = function(){
+
+            console.error("NoriRunDB を開くのを待たされています(blocked) : ほかのタブのノリRun を閉じると進みます");
+
+        };
 
         /*
         onupgradeneeded は「そのデータベースがまだ無い時」と
@@ -108,11 +146,39 @@ function openNoriRunDB(){
         };
 
         request.onsuccess = function(event){
+
+            settled = true;
+            clearTimeout(slowTimer);
+
+            // 【開発用調査ログ】(v301)見張りの時間を超えてから返ってきた時だけ、かかった時間を出します
+            const tookMs = performance.now() - openStartMs;
+
+            if(tookMs >= DB_OPEN_SLOW_MS){
+                console.error("【開発用調査ログ】(v301)NoriRunDB は開けましたが、" + (tookMs / 1000).toFixed(1) + "秒かかりました");
+            }
+
             resolve(event.target.result);
+
         };
 
         request.onerror = function(){
+
+            settled = true;
+            clearTimeout(slowTimer);
+
+            /*
+            (v301)失敗の理由(request.error)も🐛に出します。v300 までは理由を捨てていました。
+            VersionError なら「この端末の DB の版が、アプリの知っている版より新しい」、UnknownError なら
+            ブラウザの DB の不調、などが分かります。
+            */
+            console.error(
+                "NoriRunDB を開けませんでした :",
+                request.error && request.error.name,
+                request.error && request.error.message
+            );
+
             reject("NoriRunDBを開けませんでした。");
+
         };
 
     });

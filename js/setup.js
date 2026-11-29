@@ -737,11 +737,53 @@ document.getElementById("mypitch-btn").onclick = openMyPitchSetting;
     初期設定を飛ばして次画面へ進む
 */
 
+/*
+---- 【開発用調査ログ】(v301)起動の見張り ----
+
+竹弘の報告(2026-11-29):v278 のまま使っていなかった XPERIA・S20 を v300 にすると、真っ白のまま起動しない
+(🐛 と「<」だけ動く。メインメニューも初期設定の画面も出ない)。ここ(init → startRouteB)は、どの道を通っても
+必ずどちらかの画面を出す作りなので、その手前のどこかで待たされている・止まっている見込み。
+どこまで進んだかを🐛に出し(logBootStage)、10秒たっても画面が出ていなければ、最後に通った段を🐛に出します。
+
+⚠️ 起動の流れそのもの(どの画面を出すか)は v300 と1つも変えていません。足したのは記録と見張りだけです。
+⚠️ 原因が分かったら、bootStage・logBootStage・BOOT_WATCH_MS と、それを呼ぶ行(どれも「(v301)」の印付き)を消してよい。
+*/
+const BOOT_WATCH_MS = 10000;
+
+let bootStage = "";
+let bootStartMs = 0;
+
+function logBootStage(stage){
+
+    bootStage = stage;
+
+    console.log("起動の見張り : " + stage + "(" + Math.round(performance.now() - bootStartMs) + "ms)");
+
+}
+
 async function init() {
+
+    // 【開発用調査ログ】(v301)起動の見張り(上の説明)
+    bootStartMs = performance.now();
+
+    logBootStage("① DB を開きます");
+
+    setTimeout(function () {
+
+        const setupShown = document.getElementById("setup-screen").style.display === "block";
+        const appShown = document.getElementById("app").style.display === "flex";
+
+        if (!setupShown && !appShown) {
+            console.error("起動の見張り : " + (BOOT_WATCH_MS / 1000) + "秒たっても画面が出ません。最後に通った段 = " + bootStage);
+        }
+
+    }, BOOT_WATCH_MS);
 
     try {
 
         const db = await openNoriRunDB();
+
+        logBootStage("② DB を開けました。初期設定の印(init_completed)を読みます");
 
         const tx = db.transaction("settings", "readonly");
         const store = tx.objectStore("settings");
@@ -751,6 +793,9 @@ async function init() {
         getRequest.onsuccess = function () {
 
             const initCompleted = getRequest.result;
+
+            // 【開発用調査ログ】(v301)
+            logBootStage("③ 初期設定の印 = " + initCompleted + (initCompleted === true ? " → ルートB(2回目以降)" : " → ルートA(初期設定)"));
 
             if (initCompleted === true) {
 
@@ -770,11 +815,17 @@ async function init() {
 
             db.close();
 
+            // 【開発用調査ログ】(v301)
+            console.error("起動の見張り : 初期設定の印を読めませんでした :", getRequest.error && getRequest.error.name);
+
             alert("初期設定状態の確認に失敗しました。");
 
         };
 
     } catch (error) {
+
+        // 【開発用調査ログ】(v301)
+        console.error("起動の見張り : " + bootStage + " の所でエラー :", error && (error.name || error), error && error.message);
 
         alert(error);
 
@@ -1017,19 +1068,29 @@ async function startRouteB() {
 
     try {
 
+        // 【開発用調査ログ】(v301)起動の見張り(init の上の説明)
+        logBootStage("④ Musicフォルダの登録を読みます");
+
         const rootData = await getMusicFolderRoot();
 
         // Musicフォルダがまだ登録されていない場合
         // 初回用の起動設定画面を表示する
         if (!rootData || !rootData.root_folder_handle) {
+            logBootStage("⑤ Musicフォルダの登録 = なし → 初回用の起動設定画面");
             showFolderSetupScreen("first");
             return;
         }
 
         const dirHandle = rootData.root_folder_handle;
 
+        // 【開発用調査ログ】(v301)
+        logBootStage("⑤ Musicフォルダの登録 = あり(" + rootData.root_name + ")。許可を確かめます");
+
         // 保存済みフォルダの現在の権限状態を確認する
         const permission = await dirHandle.queryPermission({ mode: "read" });
+
+        // 【開発用調査ログ】(v301)
+        logBootStage("⑥ フォルダの許可 = " + permission + (permission === "granted" ? " → メインメニュー" : " → 「前回設定を登録します」の画面"));
 
         // 権限が残っている場合は、そのままメインメニューへ進む
         if (permission === "granted") {
@@ -1043,6 +1104,9 @@ async function startRouteB() {
         showFolderSetupScreen("again");
 
     } catch (error) {
+
+        // 【開発用調査ログ】(v301)
+        console.error("起動の見張り : " + bootStage + " の所でエラー :", error && (error.name || error), error && error.message);
 
         alert(error);
 
