@@ -35,6 +35,9 @@
               場所に出す(その間だけ2行を隠す)
    カメラ   … 📷 のアプリ内カメラ(1920×1080・ピンチで拡大)は js/jacket-camera.js
               (v262 = ①-3 で切り出した。「3-3.」)
+   拡大     … 枠の大きさは変えず、枠の中でジャケをピンチで拡大・縮小する(v296)。
+              上限は絵の細かさで決める(2〜3倍)。拡大中は指1本で絵を動かせ、
+              タップすると1倍に戻る(閉じない)。「3-5. 拡大・縮小(ピンチ)」
 
    原寸を DB に保存しないのは竹弘の判断(2026-08-08。1曲500KB〜1MBで、
    数百曲だと DB が数百MBに膨れる)。だから鮮明な絵は「開いている間だけ」
@@ -349,6 +352,8 @@ const jacketListAreaEl = document.getElementById("list-area");
 
 ⚠️ 鮮明な絵は数MBあります(1000点 × 1000点 × 4バイト)。閉じたら必ず
    releaseJacketReload() で手放すこと(原寸を持たない竹弘の方針。冒頭の説明)。
+   (v296)ピンチで拡大するため、元の絵の大きさのままほどくようになりました。
+   1200点の絵で約6MB、いちばん大きい時(JACKET_ZOOM_DECODE_MAX_PX = 2048点)で約17MB です。
 */
 let jacketReload     = null;
 let jacketHdCanvas   = null;
@@ -709,6 +714,12 @@ function renderJacketBig(track){
        前の画像が残ります。
     */
     jacketBigEl.innerHTML = "";
+
+    /*
+    ⚠️ 拡大を1倍に戻します(v296。「3-5.」)。絵を入れ替えたのに、前の絵の倍率と
+       場所のまま出すと、新しい絵の端の方だけが見えて何の絵か分からないためです。
+    */
+    resetJacketZoom(false);
 
     /*
     ⚠️ カメラ用の見た目(黒い背景)を必ず外します(v212)。
@@ -1107,6 +1118,12 @@ function closeJacketView(){
     jacketBigEl.innerHTML = "";
     jacketBigEl.classList.remove("jacket-big-empty");
 
+    /*
+    拡大を1倍に戻し、触れていた指の控えも捨てます(v296。「3-5.」)。
+    次に開いた時は、いつも1倍から始まります。
+    */
+    resetJacketZoom(false);
+
     // 注意書きが出たまま閉じても、次に開いた時に曲名が隠れていないように
     hideJacketWarning();
 
@@ -1166,6 +1183,12 @@ function closeJacketView(){
  元の絵の点の数より大きくはしません(元の絵が持っていない細かさは出てこない)。
  元の絵が、今出している DB の絵より大きくない時は、入れ替えても変わらないので
  何もしません。
+
+ (v296)ピンチで拡大できるようにしたので、「画面に出す点の数」は、いちばん拡大した時
+ (JACKET_ZOOM_MAX_LIMIT 倍)の点の数で考えます。ふつうは元の絵の大きさのままほどくことになります
+ (竹弘の GALAXY は枠の内側 約341px × 精細さ 3 × 3倍 ≒ 3070点。配信の曲の絵は 1200〜1400点が多い)。
+ ⚠️ 大きすぎる絵(3000点など)は、メモリを食いすぎないよう JACKET_ZOOM_DECODE_MAX_PX で止めます。
+ 1倍の時は、ブラウザがこの大きい絵を枠の大きさに縮めて見せるので、見た目は v295 までと変わりません。
 
 【なぜ createImageBitmap なのか】
 
@@ -1313,9 +1336,17 @@ async function runJacketReload(job,track){
     ⚠️ 元の絵が正方形でない時は、真ん中の正方形を切り出します
        (DB に入れる時の shrinkImageBlob と同じ。見え方が揃う)。
     */
+    /*
+    (v296)いちばん拡大した時の点の数まで(冒頭の【引き伸ばさない】の v296 の段落)。
+    v295 までは × JACKET_ZOOM_MAX_LIMIT と JACKET_ZOOM_DECODE_MAX_PX が無く、1倍の点の数でした。
+    */
     const side   = Math.min(natural.width,natural.height);
     const inner  = job.size - JACKET_BIG_BORDER_PX * 2;
-    const target = Math.min(side,Math.round(inner * (window.devicePixelRatio || 1)));
+    const target = Math.min(
+        side,
+        Math.round(inner * (window.devicePixelRatio || 1) * JACKET_ZOOM_MAX_LIMIT),
+        JACKET_ZOOM_DECODE_MAX_PX
+    );
 
     job.natural = natural;
     job.target  = target;
@@ -2158,6 +2189,610 @@ async function chooseArtwork(use){
 
 
 // ==========================================================
+// 3-5. 拡大・縮小(ピンチ)(v296)
+// ==========================================================
+/*
+竹弘の要望(2026-11-29):
+
+    「ジャケ写表示画像のピンチインピンチアウト対応です。表示エリアは変えず、
+      その中でアーティストの作品の一つであるジャケ画像を拡大、縮小できるようにしたいです」
+
+決めたこと(竹弘 2026-11-29。のりの案に賛成):
+
+    ・枠(#jacket-big)の大きさと場所は変えない。枠の中で絵だけを大きくする
+      (枠は overflow:hidden なので、はみ出した外側は見えない)
+    ・縮めるのは1倍まで(枠いっぱいが最小。それより小さくすると枠の中にすき間ができる)
+    ・拡大の上限は、絵の細かさで決める(下の getJacketZoomMax)。どの絵も少なくとも2倍、多くても3倍
+    ・拡大している間は、指1本で絵を動かせる。絵の端より外は出さない
+    ・拡大している時にタップすると、1倍に戻る(閉じない。竹弘の答え (a)
+      「拡大している時に、うっかり閉じないため」)。1倍の時のタップは今までどおり閉じる
+    ・📷 のカメラの最中は、今までどおりカメラのピンチ(js/jacket-camera.js。v262)だけが動く
+
+【上限の決め方 ―― 絵の1点が、画面で1px(CSS の px)より大きくならない所まで】
+
+    上限 = 絵の細かさ(一辺の点の数)÷ 枠の内側の一辺(px)。それを 2〜3 に収める
+
+    竹弘の GALAXY(枠の内側 約341px・精細さ 3)での例:
+
+        絵の細かさ                     割り算     上限
+        1400点・1200点(配信の曲に多い)  4.1・3.5  ×3
+        1080点(自作ジャケの最大)       3.2       ×3
+        600点(高嶺の花子さん)          1.8       ×2
+        480点(DB の中くらいの箱)       1.4       ×2
+        403点(奥 華子 の曲)            1.2       ×2
+
+    ⚠️ 精細さ 3 の画面では、1倍の時点ですでに約1020点が要ります。だから 600点の絵は
+       1倍で約1.7倍、403点の絵は約2.5倍に引き伸ばされて見えています。細かさの足りない絵は
+       すぐぼやけるので2倍で止め、足りている絵だけ3倍まで行けるようにしました。
+    ⚠️ 「絵の細かさ」は、今、枠に出している絵で測ります(getJacketZoomDetailSide)。
+       開いた直後は DB の 480点の絵なので2倍まで。元のファイルから読み直した鮮明な絵
+       (「3-1.」)が重なると、その絵の細かさで上限が上がります(上がるだけで、下がりはしない)。
+    ⚠️ 鮮明な絵は v296 から、いちばん拡大した時の点の数でほどきます(「3-1.」の
+       【引き伸ばさない】)。1倍の点の数のままだと、拡大した時にぼやけるためです。
+
+【どうやって大きくするか ―― 絵に transform を付ける】
+
+    枠の中の絵(DB の絵 .jacket-big-img と、鮮明な絵 .jacket-big-hd)に、
+    c014.html の CSS で同じ transform を付けてあります:
+
+        transform : translate(x, y) scale(倍率)     transform-origin : 左上
+
+    ここでは、その x・y・倍率を、枠の CSS 変数(--jacket-zoom-x / -y / -scale)に入れるだけです
+    (applyJacketZoom)。2枚の絵は同じ変数を読むので、いつもぴったり重なったまま動きます。
+    読み直しの絵が後から枠に入っても(attachJacketHd)、同じ変数を読むので何もしなくてよい。
+
+    transform-origin を左上にしているので、絵の上の点 p は、画面では「倍率 × p + (x, y)」に来ます。
+    絵が枠を埋めている(すき間が無い)条件は、x・y が「枠の一辺 ×(1 − 倍率)」から 0 の間にあることです
+    (clampJacketZoom)。
+
+【指の動きの受け取り方 ―― カメラのピンチ(v262)と同じ作り】
+
+    pointerdown / pointermove / pointerup の合図を、枠で受け取ります。指ごとの番号(pointerId)で
+    今触れている指の場所を控え(jacketZoomPoints)、指の本数が変わるたびに「基準」を取り直します
+    (startJacketZoomGesture)。基準 = その時の倍率・x・y と、指のまん中の場所・2本の指の間の距離。
+
+        指を動かした時 … 倍率 = 基準の倍率 × 今の指の間の距離 ÷ 基準の距離
+                          基準の時に指のまん中にあった絵の点が、今の指のまん中に来るように x・y を決める
+                          (2本でつまめば、つまんだ所を中心に大きくなる。1本なら、その分だけ絵が動く)
+
+    ⚠️ 本数が変わるたびに基準を取り直すのは、2本 → 1本に減った時などに、基準の距離が変わって
+       倍率が飛ぶのを防ぐためです(カメラの handleLiveCameraPointerUp と同じ考え方)。
+    ⚠️ 枠には CSS で touch-action:none を付けています。付けないと、2本指の動きをブラウザが
+       画面の拡大・スクロールに使ってしまい、ここに届きません。
+
+【タップの見分け方 ―― ピンチや指で動かした直後の click は捨てる】
+
+    特大表示は「どこをタップしても閉じる」作りです(受け口の jacketPanelEl の click)。
+    ピンチの終わりや、指で絵を動かした後に、ブラウザが click を送ってくることがあります
+    (指の動きが小さかった時)。それで閉じたり1倍に戻ったりしないよう、ピンチした・絵が動いた
+    指の動きが終わってから JACKET_ZOOM_SWALLOW_MS の間に来た click は捨てます(handleJacketPanelClick)。
+    ⚠️ 1倍の時に指1本で触っただけでは、絵は動かないので捨てません(今までどおり、タップで閉じる)。
+*/
+
+/*
+拡大の上限の下限と上限(倍)。上の【上限の決め方】の「2〜3 に収める」です。
+どの絵でも少なくとも JACKET_ZOOM_MIN_LIMIT 倍まで、多くても JACKET_ZOOM_MAX_LIMIT 倍まで拡大できます。
+⚠️ JACKET_ZOOM_MAX_LIMIT は、鮮明な絵を何点でほどくか(「3-1.」の runJacketReload)にも使っています。
+   上げる時は、ほどく絵が大きくなる(メモリを食う)ことも考えること。
+*/
+const JACKET_ZOOM_MIN_LIMIT = 2;
+const JACKET_ZOOM_MAX_LIMIT = 3;
+
+/*
+鮮明な絵をほどく一辺の上限(点)。元の絵が 3000点などと大きくても、ここで止めます。
+2048点 × 2048点 × 4バイト ≒ 17MB。これだけあれば、竹弘の GALAXY の枠(約341px)なら6倍まで細かい
+(上限の3倍には十分)。
+*/
+const JACKET_ZOOM_DECODE_MAX_PX = 2048;
+
+/*
+指を離した時、倍率がこれより小さければ1倍にそろえます。
+1.02倍のような「ほんの少しだけ大きい」状態で残ると、見た目はほぼ1倍なのに、タップしても
+閉じない(1倍に戻るだけ)ので、竹弘が戸惑うためです。
+*/
+const JACKET_ZOOM_SNAP_SCALE = 1.05;
+
+/*
+ピンチした・指で絵を動かした後、この時間(ms)の間に来た click は捨てます(上の【タップの見分け方】)。
+指を離してから click が来るまでは、ふつう 0.1秒もかかりません。0.4秒あれば取りこぼしません。
+*/
+const JACKET_ZOOM_SWALLOW_MS = 400;
+
+/*
+タップで1倍に戻る時に、するっと戻す時間(ms)。c014.html の #jacket-big.jacket-zoom-easing の
+transition(0.25s)と同じ数字です。⚠️ 片方だけ変えないこと(戻り切る前に印が外れて、途中で止まる)。
+*/
+const JACKET_ZOOM_EASE_MS = 250;
+
+/*
+指を動かしたとみなす距離(px)。絵がこれより動いたら「指で動かした」として、後の click を捨てます。
+*/
+const JACKET_ZOOM_MOVE_SLOP_PX = 4;
+
+/*
+今の拡大の状態です。
+
+    scale … 倍率(1 = 枠いっぱい)
+    x, y  … 絵の左上が、枠の内側の左上からどれだけずれているか(px。拡大している時は 0 以下)
+*/
+let jacketZoom = { scale:1, x:0, y:0 };
+
+/*
+枠に触れている指の場所です。pointerId(指ごとの番号)→ { x, y }(枠の内側の左上からの px)。
+*/
+const jacketZoomPoints = new Map();
+
+/*
+今の指の動きの基準です(startJacketZoomGesture が作る。上の【指の動きの受け取り方】)。
+
+    scale, x, y … 基準を取った時の拡大の状態
+    center      … 基準を取った時の、指のまん中の場所
+    distance    … 基準を取った時の、2本の指の間の距離(1本の時は 0)
+
+指が全部離れると null に戻ります。
+*/
+let jacketZoomGesture = null;
+
+/*
+最初の指が触れてから、全部離れるまでの1回の操作の控えです(🐛に残すためと、後の click を捨てるため)。
+
+    startScale … 操作を始めた時の倍率
+    pinched    … 2本指で倍率を変えたか
+    moved      … 絵が動いたか(倍率か場所が変わった)
+
+全部の指が離れると null に戻ります。
+*/
+let jacketZoomSession = null;
+
+/*
+この時刻(performance.now() の ms)までに来た click は捨てます(上の【タップの見分け方】)。
+*/
+let jacketZoomSwallowUntilMs = 0;
+
+/*
+タップで1倍に戻している最中の印を外すタイマーです(resetJacketZoom)。
+*/
+let jacketZoomEaseTimer = 0;
+
+
+/**
+ * 今、ピンチ・指で動かすを受け付けてよいかを返します。
+ *
+ * 受け付けるのは、特大表示が開いていて、枠に絵(.jacket-big-img)が出ている時だけです。
+ * カメラの最中(js/jacket-camera.js がピンチを受け持つ)と、ジャケットが無い曲(📷 の印だけ)は受け付けません。
+ */
+function isJacketZoomable(){
+
+    return !!(
+        jacketPanelEl &&
+        jacketPanelEl.style.display !== "none" &&
+        jacketUiState !== "camera" &&
+        jacketBigEl.querySelector("img.jacket-big-img")
+    );
+
+}
+
+/**
+ * 枠の内側の一辺(px)を返します。縁取り(JACKET_BIG_BORDER_PX)を除いた大きさです。
+ *
+ * ⚠️ clientWidth は「縁取りの内側」の幅です(offsetWidth は縁取りを含む)。絵が並ぶのは内側なので、
+ *    こちらを使います。
+ */
+function getJacketZoomFrameSize(){
+
+    return jacketBigEl.clientWidth;
+
+}
+
+/**
+ * 今、枠に出している絵の細かさ(一辺の点の数)を返します。
+ *
+ *     鮮明な絵(「3-1.」)が重なっている時 … その絵の点の数
+ *     重なっていない時                    … DB の絵(や、撮った直後の確認中の絵)の点の数
+ *     まだ読み込めていない時              … 0
+ */
+function getJacketZoomDetailSide(){
+
+    if(jacketHdCanvas &&
+       jacketHdCanvas.parentNode === jacketBigEl &&
+       jacketHdCanvas.classList.contains("jacket-big-hd-on")){
+
+        return Math.min(jacketHdCanvas.width,jacketHdCanvas.height);
+
+    }
+
+    return getJacketBigShownSide();
+
+}
+
+/**
+ * 拡大の上限(倍)を返します(上の【上限の決め方】)。
+ */
+function getJacketZoomMax(){
+
+    const side  = getJacketZoomDetailSide();
+    const frame = getJacketZoomFrameSize();
+
+    if(!side || !frame){ return JACKET_ZOOM_MIN_LIMIT; }
+
+    return Math.min(
+        JACKET_ZOOM_MAX_LIMIT,
+        Math.max(JACKET_ZOOM_MIN_LIMIT,side / frame)
+    );
+
+}
+
+/**
+ * 倍率・x・y を、使ってよい範囲に収めて返します。
+ *
+ *     倍率 … 1 〜 上限(getJacketZoomMax)
+ *     x・y … 枠の一辺 ×(1 − 倍率)〜 0(絵が枠を埋めたまま。すき間を作らない)
+ *
+ * @return {Object} { scale, x, y }
+ */
+function clampJacketZoom(scale,x,y){
+
+    const frame = getJacketZoomFrameSize();
+
+    const s = Math.min(getJacketZoomMax(),Math.max(1,scale));
+
+    const lowest = frame * (1 - s);
+
+    return {
+        scale : s,
+        x     : Math.min(0,Math.max(lowest,x)),
+        y     : Math.min(0,Math.max(lowest,y))
+    };
+
+}
+
+/**
+ * 今の拡大の状態(jacketZoom)を、枠の CSS 変数に入れます。
+ *
+ * c014.html の .jacket-big-img / .jacket-big-hd が、この変数で transform を作ります
+ * (上の【どうやって大きくするか】)。
+ */
+function applyJacketZoom(){
+
+    jacketBigEl.style.setProperty("--jacket-zoom-x",jacketZoom.x + "px");
+    jacketBigEl.style.setProperty("--jacket-zoom-y",jacketZoom.y + "px");
+    jacketBigEl.style.setProperty("--jacket-zoom-scale",String(jacketZoom.scale));
+
+}
+
+/**
+ * 拡大の状態を変えます(範囲に収めてから入れる)。
+ *
+ * @return {boolean} 絵が実際に動いたか(倍率か場所が変わったか)
+ */
+function setJacketZoom(scale,x,y){
+
+    const next = clampJacketZoom(scale,x,y);
+
+    const moved =
+        Math.abs(next.scale - jacketZoom.scale) > 0.001 ||
+        Math.abs(next.x - jacketZoom.x) > 0.5 ||
+        Math.abs(next.y - jacketZoom.y) > 0.5;
+
+    jacketZoom = next;
+
+    applyJacketZoom();
+
+    return moved;
+
+}
+
+/**
+ * 1倍に戻します。
+ *
+ * @param {boolean} ease … true ならするっと戻す(タップで戻す時)、false ならすぐ(開く・閉じる・絵を入れ替える時)
+ */
+function resetJacketZoom(ease){
+
+    clearTimeout(jacketZoomEaseTimer);
+
+    /*
+    するっと戻す時だけ、枠に印(jacket-zoom-easing)を付けます。印がある間だけ、c014.html の CSS で
+    transform に transition(動きを時間をかけて見せる指定)が効きます。
+    ⚠️ 指で動かしている間は印を付けません(指に遅れて絵が付いてくるようになるため)。
+    */
+    if(ease){
+
+        jacketBigEl.classList.add("jacket-zoom-easing");
+
+        jacketZoomEaseTimer = setTimeout(function(){
+            jacketBigEl.classList.remove("jacket-zoom-easing");
+        },JACKET_ZOOM_EASE_MS);
+
+    }
+    else{
+
+        jacketBigEl.classList.remove("jacket-zoom-easing");
+
+    }
+
+    jacketZoom = { scale:1, x:0, y:0 };
+
+    jacketZoomPoints.clear();
+    jacketZoomGesture = null;
+    jacketZoomSession = null;
+
+    applyJacketZoom();
+
+}
+
+/**
+ * 画面の上の場所(clientX / clientY)を、枠の内側の左上からの場所(px)に直します。
+ */
+function getJacketZoomLocalPoint(clientX,clientY){
+
+    const rect = jacketBigEl.getBoundingClientRect();
+
+    // clientLeft / clientTop は縁取りの太さ(左と上)です
+    return {
+        x : clientX - rect.left - jacketBigEl.clientLeft,
+        y : clientY - rect.top  - jacketBigEl.clientTop
+    };
+
+}
+
+/**
+ * 今触れている指の「まん中の場所」と「2本の指の間の距離」を測ります。
+ *
+ * ⚠️ 距離を測るのは、触れている指がちょうど2本の時だけです(3本以上の時は 0 = 倍率を変えない。
+ *    指のまん中で絵を動かすだけ)。
+ *
+ * @return {Object} { center:{x,y}, distance }。指が無ければ null
+ */
+function measureJacketZoomPoints(){
+
+    const points = Array.from(jacketZoomPoints.values());
+
+    if(points.length === 0){ return null; }
+
+    let sumX = 0;
+    let sumY = 0;
+
+    for(const p of points){
+        sumX += p.x;
+        sumY += p.y;
+    }
+
+    const center = { x:sumX / points.length, y:sumY / points.length };
+
+    const distance = (points.length === 2)
+        ? Math.hypot(points[0].x - points[1].x,points[0].y - points[1].y)
+        : 0;
+
+    return { center:center, distance:distance };
+
+}
+
+/**
+ * 指の動きの基準を取り直します(指の本数が変わるたび。上の【指の動きの受け取り方】)。
+ */
+function startJacketZoomGesture(){
+
+    const measured = measureJacketZoomPoints();
+
+    if(!measured){
+
+        jacketZoomGesture = null;
+
+        return;
+
+    }
+
+    jacketZoomGesture = {
+        scale    : jacketZoom.scale,
+        x        : jacketZoom.x,
+        y        : jacketZoom.y,
+        center   : measured.center,
+        distance : measured.distance
+    };
+
+}
+
+/**
+ * 指が触れた時(pointerdown)。
+ */
+function handleJacketZoomPointerDown(event){
+
+    if(!isJacketZoomable()){ return; }
+
+    /*
+    タップで1倍に戻している最中に触れたら、戻す動きをやめて、指にすぐ付いてくるようにします。
+    */
+    if(jacketBigEl.classList.contains("jacket-zoom-easing")){
+
+        clearTimeout(jacketZoomEaseTimer);
+
+        jacketBigEl.classList.remove("jacket-zoom-easing");
+
+    }
+
+    jacketZoomPoints.set(event.pointerId,getJacketZoomLocalPoint(event.clientX,event.clientY));
+
+    if(!jacketZoomSession){
+
+        jacketZoomSession = { startScale:jacketZoom.scale, pinched:false, moved:false };
+
+    }
+
+    startJacketZoomGesture();
+
+}
+
+/**
+ * 指が動いた時(pointermove)。
+ */
+function handleJacketZoomPointerMove(event){
+
+    if(!jacketZoomPoints.has(event.pointerId)){ return; }
+
+    jacketZoomPoints.set(event.pointerId,getJacketZoomLocalPoint(event.clientX,event.clientY));
+
+    const gesture = jacketZoomGesture;
+
+    if(!gesture || !isJacketZoomable()){ return; }
+
+    const measured = measureJacketZoomPoints();
+
+    if(!measured){ return; }
+
+    /*
+    ---- 倍率 ----
+    2本の指の間の距離が、基準の時から何倍に広がったか(つまんだら縮む)。
+    */
+    let scale = gesture.scale;
+
+    if(gesture.distance > 0 && measured.distance > 0){
+
+        scale = gesture.scale * measured.distance / gesture.distance;
+
+        if(jacketZoomSession){ jacketZoomSession.pinched = true; }
+
+    }
+
+    /*
+    ⚠️ 倍率は、場所を決める前に 1〜上限へ収めます。
+       収める前の倍率(例:上限 ×3 なのに指は ×8 まで広がっている)で場所を計算すると、
+       上限に当たった後も指を広げるほど、つまんだ所がずれて絵が隅へ流れていきます
+       (sandbox/test-jacket-zoom-v296.html の B で見つけた)。
+    */
+    scale = Math.min(getJacketZoomMax(),Math.max(1,scale));
+
+    /*
+    ---- 場所 ----
+    基準の時に指のまん中にあった「絵の上の点」(倍率を掛ける前の場所)を求め、
+    その点が、今の指のまん中に来るように x・y を決めます。
+
+        絵の上の点 = (基準の指のまん中 − 基準の x・y)÷ 基準の倍率
+        新しい x・y = 今の指のまん中 − 新しい倍率 × 絵の上の点
+    */
+    const imageX = (gesture.center.x - gesture.x) / gesture.scale;
+    const imageY = (gesture.center.y - gesture.y) / gesture.scale;
+
+    const before = { x:jacketZoom.x, y:jacketZoom.y, scale:jacketZoom.scale };
+
+    setJacketZoom(
+        scale,
+        measured.center.x - scale * imageX,
+        measured.center.y - scale * imageY
+    );
+
+    /*
+    絵が少しでも動いたら(倍率が変わったか、JACKET_ZOOM_MOVE_SLOP_PX より動いたら)、
+    この操作の後の click を捨てる印を付けます。
+    ⚠️ 1倍の時に指1本で触っただけなら、絵は動かない(端から出さない)ので印は付きません。
+    */
+    if(jacketZoomSession &&
+       (Math.abs(jacketZoom.scale - before.scale) > 0.001 ||
+        Math.abs(jacketZoom.x - gesture.x) > JACKET_ZOOM_MOVE_SLOP_PX ||
+        Math.abs(jacketZoom.y - gesture.y) > JACKET_ZOOM_MOVE_SLOP_PX)){
+
+        jacketZoomSession.moved = true;
+
+    }
+
+}
+
+/**
+ * 指が離れた時(pointerup / pointercancel)。
+ *
+ * まだ指が残っていれば、残った指で基準を取り直します。全部離れたら、操作を締めくくります。
+ */
+function handleJacketZoomPointerUp(event){
+
+    if(!jacketZoomPoints.delete(event.pointerId)){ return; }
+
+    if(jacketZoomPoints.size > 0){
+
+        startJacketZoomGesture();
+
+        return;
+
+    }
+
+    jacketZoomGesture = null;
+
+    finishJacketZoomSession();
+
+}
+
+/**
+ * 1回の操作(最初の指が触れてから、全部離れるまで)を締めくくります。
+ *
+ *     ・ピンチした・絵が動いた → この後の click を捨てる(上の【タップの見分け方】)
+ *     ・ほんの少しだけ大きい(JACKET_ZOOM_SNAP_SCALE より小さい)→ 1倍にそろえる
+ */
+function finishJacketZoomSession(){
+
+    const session = jacketZoomSession;
+
+    jacketZoomSession = null;
+
+    if(!session){ return; }
+
+    if(session.pinched || session.moved){
+
+        jacketZoomSwallowUntilMs = performance.now() + JACKET_ZOOM_SWALLOW_MS;
+
+    }
+
+    if(jacketZoom.scale > 1 && jacketZoom.scale < JACKET_ZOOM_SNAP_SCALE){
+
+        resetJacketZoom(true);
+
+    }
+
+    if(session.pinched){
+
+        // 【開発用調査ログ】(v296)上限が絵の細かさどおりに決まっているかを、実機で確かめるため
+        console.log(
+            "特大表示を拡大しました : ×" + session.startScale.toFixed(2) +
+            " → ×" + jacketZoom.scale.toFixed(2) +
+            "(上限 ×" + getJacketZoomMax().toFixed(2) +
+            " / 絵の細かさ " + getJacketZoomDetailSide() + "点" +
+            " / 枠の内側 " + getJacketZoomFrameSize() + "px)"
+        );
+
+    }
+
+}
+
+/**
+ * 特大表示のどこかがタップされた時(jacketPanelEl の click)。
+ *
+ *     ピンチした・指で絵を動かした直後 … 何もしない(その操作の終わりに来た click なので捨てる)
+ *     拡大している                     … 1倍に戻す(閉じない。竹弘の答え (a))
+ *     1倍                              … 閉じる(v204 からの「どこをタップしても閉じる」)
+ *
+ * ⚠️ v295 までは、jacketPanelEl の click に closeJacketView をそのまま付けていました。
+ *    ボタン・曲名など、押せる部品が stopPropagation() で止めている決まりは今までどおりです
+ *    (受け口の説明)。
+ */
+function handleJacketPanelClick(){
+
+    if(performance.now() < jacketZoomSwallowUntilMs){ return; }
+
+    if(jacketZoom.scale > 1){
+
+        resetJacketZoom(true);
+
+        // 【開発用調査ログ】(v296)タップで閉じずに1倍に戻ったかを、実機で確かめるため
+        console.log("特大表示をタップしたので、1倍に戻しました(拡大している時は閉じません)");
+
+        return;
+
+    }
+
+    closeJacketView();
+
+}
+
+
+// ==========================================================
 // 4. 受け口
 // ==========================================================
 /*
@@ -2185,10 +2820,31 @@ if(npJacketEl){
    必ず stopPropagation() が要ります**(押下がここまで上がってきて
    画面が閉じてしまうため)。v207で足したボタン2つは、それぞれの
    処理の先頭で止めてあります。**次に何か足す人も忘れないこと。**
+
+(v296)拡大している時のタップは、閉じずに1倍へ戻します(竹弘の答え (a))。
+その振り分けは handleJacketPanelClick(「3-5.」)が受け持ちます。1倍の時は今までどおり閉じます。
 */
 if(jacketPanelEl){
 
-    jacketPanelEl.addEventListener("click",closeJacketView);
+    jacketPanelEl.addEventListener("click",handleJacketPanelClick);
+
+}
+
+/*
+ジャケのピンチ・指で動かす(v296。「3-5.」)。ジャケット枠(#jacket-big)そのものに付けます。
+
+⚠️ js/jacket-camera.js も同じ枠に、カメラのピンチの受け口を付けています(v262)。どちらも
+   「自分の出番か」を最初に確かめるので(こちらは isJacketZoomable = カメラの最中は動かない、
+   あちらは isLiveCameraPinchable = カメラの最中だけ動く)、同時に動くことはありません。
+⚠️ 枠は特大表示を開いている間ずっと同じもので、中の絵だけが入れ替わります。だから起動時に
+   1回付けるだけで済みます。
+*/
+if(jacketBigEl){
+
+    jacketBigEl.addEventListener("pointerdown",handleJacketZoomPointerDown);
+    jacketBigEl.addEventListener("pointermove",handleJacketZoomPointerMove);
+    jacketBigEl.addEventListener("pointerup",handleJacketZoomPointerUp);
+    jacketBigEl.addEventListener("pointercancel",handleJacketZoomPointerUp);
 
 }
 
