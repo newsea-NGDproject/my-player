@@ -9,9 +9,11 @@
  ノリ注入したデータ(BPM・1拍目・接続点・表打ちの答え)を、ほかのスマホの
  ノリRun へ、カメラで受け渡すための仕組みです。
 
-   曲一覧のノリ注入ボタン(🕺)を長押し … ボタンの上に「QR」が開く(🐇 と同じフリック)
-   指を「QR」へ滑らせて離す             … 特大表示と同じ場所に、その曲の QR が出る
-   ふつうのタップ                       … 今までどおりノリ注入の画面(js/nori.js。何も変えていない)
+   曲一覧のノリ注入ボタン(🕺・🛌)を長押し … ボタンの上に「QR」が開く(🐇 と同じフリック)
+   指を「QR」へ滑らせて離す                … 特大表示と同じ場所に、QR の画面が開く
+        🕺 の曲 … その曲の QR を出す(送る)。ボタンの行の 📷 で、相手の QR を読むこともできる(上書きで受け取る)
+        🛌 の曲 … すぐカメラが開いて、相手の QR を読む(受け取る)(v300)
+   ふつうのタップ                          … 今までどおりノリ注入の画面(js/nori.js。何も変えていない)
 
 ----------------------------------------------------------------------
 
@@ -27,9 +29,12 @@
     ・受け取る側も同じ QR ボタン。🛌 の曲で押すとカメラが開いて読む / 🕺 の曲にも上書きで受け取れる
       (竹弘「1.2.OKです」)
     ・段に分けて作る(竹弘「ALLOKです」):
-          段1(v298)… 送る側。長押し → QR を出す。ライセンスと商標の表示  ← この版
-          段2(v299)… 読む側。QR の画面のボタンの行に 📷 を足す。読んで照らし合わせ、画面に出すだけ
-          段3(v300)… 受け取る。ノリ注入の最後の確認(A地点の微調整)から始め、確定保存で 🕺
+          段1(v298)… 送る側。長押し → QR を出す。ライセンスと商標の表示
+          段2(v300)… 読む側。QR の画面のボタンの行に 📷 を足す。読んで照らし合わせ、画面に出すだけ  ← この版
+          段3(v301)… 受け取る。ノリ注入の最後の確認(A地点の微調整)から始め、確定保存で 🕺
+          (v299 はノリ注入の画面の直しを先に入れたので、段2・段3 は1つずつずれた)
+    ・「QR」のボタンは、文字ではなく QR らしい黒と白の絵にする(竹弘 2026-11-29「QRコードっぽい黒と白のイラスト
+      作れないかな」。v300。のりが描いた単純な図形なので著作権の心配は無く、絵だけなら商標の表示も要らない)
     ・フリックは「上 = QR」の1つだけ。将来の「下 = 自動解析」の場所は空けておく
       (CLAUDE.md の「追加3」の 💡)
 
@@ -71,7 +76,27 @@
     呼んでも効きません。
  ⚠️ タイマーの途中で指が動いた時(ふつうのスクロール)は、何もしません(今までどおりスクロールできる)。
 
- 経緯 → (段1 の実機の後に devlog/ へ)
+----------------------------------------------------------------------
+
+【QR を読む仕組み(v300 = 段2)】
+
+ カメラの映像を QR の枠の中に流し、Chrome に入っている「バーコードを見つける道具」(BarcodeDetector)に、
+ 0.25秒ごとに映像を見せて QR を探してもらいます(scanNoriShareFrame)。見つかったら、中の文字を確かめます。
+
+    ノリRun の印が無い(ほかのアプリの QR) … 枠の下に一言出して、探し続ける
+    新しい版のデータ                       … 「アプリを新しくしてください」と出して止める
+    数字が壊れている                       … 「読み取れませんでした」と出して止める
+    ノリRun のデータ                       … カメラを止め、枠の中に中身と照らし合わせの結果を出す(showNoriShareResult)
+
+ ⚠️ 段2 では保存しません(DB に書かない)。受け取って保存するのは段3。
+ ⚠️ BarcodeDetector は Android の Chrome にある道具です(Google Play 開発者サービスを使う)。無い端末では
+    「この端末では QR を読めません」と出し、🐛 に理由を残します。ライブラリは要らない(ライセンスの一覧にも載せない)。
+ ⚠️ QR から読んだ文字は「外から来た文字」です。画面に出す時は必ず textContent に入れます(innerHTML に入れない)。
+    曲名などの長さも NORI_SHARE_TEXT_MAX_CHARS で切ります(どんな QR を読まされても、画面が崩れないように)。
+ ⚠️ カメラは、閉じた時・読めた時・アプリが裏へ回った時に必ず止めます(stopNoriShareCamera)。
+    止め忘れると、カメラのランプが点いたままになり、電池を食い続けます(特大表示のカメラと同じ決まり)。
+
+ 経緯 → (QR の段3 まで終わったら devlog/ へ)
 ======================================================================
 */
 
@@ -130,6 +155,34 @@ QR のまわりの白い余白(目の数)。QR の規格で「4目以上」と�
 */
 const NORI_SHARE_QR_QUIET_MODULES = 4;
 
+/*
+(v300)QR を探す間隔(ms)。0.25秒ごとに、カメラの映像を BarcodeDetector に見せます。
+短くしすぎると、探すたびの計算で電池と処理を食います(曲は鳴り続けているので、軽く保つ)。
+人がスマホを構えて QR を枠に入れる速さには、0.25秒で十分追いつきます。
+*/
+const NORI_SHARE_SCAN_INTERVAL_MS = 250;
+
+/*
+(v300)カメラに頼む映像の大きさ(点)。QR を読むだけなので、ジャケを撮るカメラ(1920×1080)より小さくします
+(大きいほど、探す計算が重くなる)。画面に出した QR の1目は 14点ほどあるので、これで十分に読めます。
+ideal で頼むので、端末に合う近い大きさが返ってきます。
+*/
+const NORI_SHARE_CAMERA_WIDTH  = 1280;
+const NORI_SHARE_CAMERA_HEIGHT = 720;
+
+/*
+(v300)送った曲と、この曲の長さの差がこれ以下(秒)なら「同じ曲のようです」と出します。
+同じ音源なら、取り込んだソフトや形式が違っても長さの差はふつう 0.1秒より小さく、1秒あれば余裕があります
+(CD の曲と曲の間の空白の付け方で 2秒くらい違うことはある。その時は ⚠️ で知らせる)。
+⚠️ 段2 では知らせるだけです(受け取る・受け取らないは段3 で決める)。
+*/
+const NORI_SHARE_SAME_SONG_SEC = 1.0;
+
+/*
+(v300)ノリRun の QR ではない QR を読んだ時、枠の下の一言を出しておく時間(ms)。
+*/
+const NORI_SHARE_HINT_FLASH_MS = 2000;
+
 
 // ==========================================================
 // 2. 画面の部品と状態
@@ -145,6 +198,12 @@ const noriShareNamesEl     = document.getElementById("nori-share-names");
 const noriShareTitleEl     = document.getElementById("nori-share-title");
 const noriShareArtistEl    = document.getElementById("nori-share-artist");
 const noriShareButtonsEl   = document.getElementById("nori-share-buttons");
+
+// (v300)QR を読む部品:カメラの映像・枠の下の一言・読めた結果・📷 のボタン
+const noriShareVideoEl     = document.getElementById("nori-share-video");
+const noriShareHintEl      = document.getElementById("nori-share-hint");
+const noriShareResultEl    = document.getElementById("nori-share-result");
+const noriShareReadBtnEl   = document.getElementById("nori-share-read-btn");
 
 /*
 ⚠️ ✕(#nori-share-close-btn)には、受け口を付けていません。押した合図が画面(#nori-share-panel)まで
@@ -176,6 +235,35 @@ let noriShareSwallowClickUntilMs = 0;
 QR の画面に出している曲です(段2 で、この曲に受け取る時にも使う)。閉じると null。
 */
 let noriShareTrackId = null;
+
+/*
+(v300)QR の画面が今、何を出しているか。出す部品とボタンを決める場所は setNoriShareMode の1か所だけです
+(特大表示の jacketUiState と同じ考え方。あちこちで display を触ると、2つ同時に出る事故が起きる)。
+
+    "show"    … その曲の QR を出している(🕺)。ボタン:📷 ✕。枠をタップすると閉じる
+    "camera"  … カメラで相手の QR を探している。ボタン:✕。枠をタップしても閉じない(構え直しで触るため)
+    "result"  … 読めたデータを出している。ボタン:📷(読み直す)✕。枠をタップしても閉じない(読むため)
+    "message" … 一言だけ出している(QR を作れない・カメラが使えない など)。ボタン:📷 ✕
+*/
+let noriShareMode = "";
+
+/*
+(v300)カメラの控え。
+
+    noriShareCameraStream    … 借りている映像の流れ(止める時に使う)
+    noriShareCameraRequestNo … カメラを開くたび・止めるたびに1つ増やす番号。許可を待っている間・QR を探している途中に
+                               閉じられたら、戻ってきた時に番号が違うので、何もせずに終わる(js/tap.js の tapOpenRequestNo と同じ考え方)
+    noriShareDetector        … BarcodeDetector(一度作ったら使い回す)
+    noriShareScanTimer       … 次に QR を探すタイマー
+    noriShareHintTimer       … 枠の下の一言を元に戻すタイマー
+    noriShareLastSkipped     … 最後に読み飛ばした QR の文字(🐛 に同じ行を何度も出さないため)
+*/
+let noriShareCameraStream    = null;
+let noriShareCameraRequestNo = 0;
+let noriShareDetector        = null;
+let noriShareScanTimer       = 0;
+let noriShareHintTimer       = 0;
+let noriShareLastSkipped     = "";
 
 
 // ==========================================================
@@ -389,6 +477,112 @@ function drawNoriShareQr(qr,cssSide){
 
 
 // ==========================================================
+// 4-2. 読み取った文字を確かめる(v300 = 段2)
+// ==========================================================
+/**
+ * QR から読み取った文字を確かめて、ノリRun のデータに直します。
+ *
+ * ⚠️ QR の中身は「外から来た文字」です。どんな文字が来ても止まらないよう、ここで全部確かめます。
+ *    数字は Number で直して有限か(isFinite)を見て、文字は長さを切ります。
+ *
+ * @param  {string} text … QR の中の文字
+ * @return {Object} 読めた時 { ok:true, payload:{ bpm, s, e, so, dur, t, a, f, v } }
+ *                  読めない時 { ok:false, why:"notNoriRun" | "newer" | "broken", v }
+ *                      notNoriRun … ノリRun の QR ではない(ほかのアプリの QR・ただの文字)
+ *                      newer      … 新しい版のノリRun が作ったデータ(このアプリでは読み方が分からない)
+ *                      broken     … ノリRun の印はあるが、数字がおかしい
+ */
+function parseNoriSharePayload(text){
+
+    let data = null;
+
+    /*
+    JSON.parse は、JSON の文字をデータに戻す命令です。JSON でない文字だと失敗する(エラーを投げる)ので、
+    try で受け止めて「ノリRun の QR ではない」にします。
+    */
+    try{ data = JSON.parse(String(text)); }
+    catch(error){ return { ok:false, why:"notNoriRun" }; }
+
+    if(!data || typeof data !== "object" || data.app !== NORI_SHARE_APP_MARK || typeof data.v !== "number"){
+        return { ok:false, why:"notNoriRun" };
+    }
+
+    if(data.v > NORI_SHARE_FORMAT_VERSION){
+        return { ok:false, why:"newer", v:data.v };
+    }
+
+    const bpm = Number(data.bpm);
+    const s   = Number(data.s);
+    const e   = Number(data.e);
+    const dur = Number(data.dur);
+
+    /*
+    BPM は 0 より大きく 1000 より小さい・1拍目は 0 以上・接続点は 1拍目より後ろ、を確かめます
+    (ノリ注入の画面が保存する値の形と同じ。js/nori-share.js の buildNoriSharePayload が作る形)。
+    */
+    if(!(isFinite(bpm) && bpm > 0 && bpm < 1000) || !(isFinite(s) && s >= 0) || !(isFinite(e) && e > s)){
+        return { ok:false, why:"broken", v:data.v };
+    }
+
+    return {
+        ok      : true,
+        payload : {
+            v   : data.v,
+            bpm : bpm,
+            s   : s,
+            e   : e,
+            so  : (data.so === 1) ? 1 : 0,
+            dur : (isFinite(dur) && dur > 0) ? dur : 0,
+            t   : cutNoriShareText(typeof data.t === "string" ? data.t : ""),
+            a   : cutNoriShareText(typeof data.a === "string" ? data.a : ""),
+            f   : String(typeof data.f === "string" ? data.f : "").slice(0,8)
+        }
+    };
+
+}
+
+/**
+ * 送った曲と、この曲の長さを比べます。
+ *
+ * @return {Object} { known:比べられたか, diff:差(秒。絶対値), same:NORI_SHARE_SAME_SONG_SEC 以下か }
+ */
+function compareNoriShareDuration(payload,track){
+
+    const theirs = Number(payload && payload.dur) || 0;
+    const mine   = Number(track && track.duration) || 0;
+
+    if(!(theirs > 0) || !(mine > 0)){ return { known:false, diff:0, same:false }; }
+
+    const diff = Math.abs(theirs - mine);
+
+    return { known:true, diff:diff, same:diff <= NORI_SHARE_SAME_SONG_SEC };
+
+}
+
+/**
+ * 秒を「分:秒」の文字にします(例:334.06 → "5:34"、小数2桁なら 20.8542 → "0:20.85")。
+ *
+ * @param {number} sec      … 秒
+ * @param {number} decimals … 秒の小数の桁(0 なら切り捨てて整数)
+ */
+function formatNoriShareClock(sec,decimals){
+
+    const value = Math.max(0,Number(sec) || 0);
+
+    const minutes = Math.floor(value / 60);
+    const rest    = value - minutes * 60;
+
+    const secText = (decimals > 0) ? rest.toFixed(decimals) : String(Math.floor(rest));
+
+    // 秒が1桁の時は前に 0 を足します(5:04 のように)。小数があっても整数の部分で見ます
+    const padded = (Math.floor(rest) < 10) ? "0" + secText : secText;
+
+    return minutes + ":" + padded;
+
+}
+
+
+// ==========================================================
 // 5. 長押しとフリック
 // ==========================================================
 /**
@@ -412,9 +606,11 @@ function handleNoriSharePointerDown(event){
     const track = (trackId && typeof libraryMap !== "undefined") ? libraryMap[trackId] : null;
 
     /*
-    段1 では 🕺(ノリ注入済み)の曲だけです。🛌 の曲の長押しは、読む側を作る段2 から。
+    v298(段1)は 🕺 の曲だけでした。v300(段2)から 🛌 の曲も長押しで「QR」が開きます
+    (🛌 は送るデータが無いので、QR の画面はすぐカメラになって、相手の QR を読む)。
+    ⚠️ 除外した曲のボタンは disabled なので、上の !button.disabled で受け付けていません。
     */
-    if(!track || !track.is_analyzed){ return; }
+    if(!track){ return; }
 
     cancelNoriSharePress();
 
@@ -651,12 +847,25 @@ function openNoriSharePanel(trackId){
 
     const size = layoutNoriSharePanel();
 
+    // (v300)前のカメラが残っていたら止めます(ふつうは閉じる時に止まっている。念のため。特大表示のカメラと同じ考え方)
+    stopNoriShareCamera();
+
+    /*
+    (v300)🛌 の曲は送るデータが無いので、すぐカメラを開いて相手の QR を読みます。
+    */
+    if(!track.is_analyzed){
+
+        openNoriShareCamera();
+
+        return;
+
+    }
+
     const payload = buildNoriSharePayload(track);
 
     if(!payload){
 
-        noriShareCanvasEl.style.display = "none";
-        noriShareMessageEl.style.display = "";
+        setNoriShareMessage(["この曲は、","ノリ注入のデータが","そろっていません。","\n","ノリ注入をやり直すと、","QR を作れます。"]);
 
         console.log("ノリ注入データの QR を作れませんでした : " + track.file_name +
                     "(BPM・1拍目・接続点がそろっていない。ノリ注入をやり直すと作れます)");
@@ -665,14 +874,13 @@ function openNoriSharePanel(trackId){
 
     }
 
-    noriShareMessageEl.style.display = "none";
-    noriShareCanvasEl.style.display  = "";
-
     const text = encodeNoriSharePayload(payload);
 
     try{
 
         const qr = makeNoriShareQr(text);
+
+        setNoriShareMode("show");
 
         // 枠の内側(縁取り 3px × 2 を除いた大きさ)いっぱいに描きます
         const drawn = drawNoriShareQr(qr,size - NORI_SHARE_FRAME_BORDER_PX * 2);
@@ -689,12 +897,88 @@ function openNoriSharePanel(trackId){
     }
     catch(error){
 
-        noriShareCanvasEl.style.display = "none";
-        noriShareMessageEl.style.display = "";
+        setNoriShareMessage(["QR を","作れませんでした。"]);
 
         console.error("ノリ注入データの QR を作れませんでした :",track.file_name,error && (error.message || error));
 
     }
+
+}
+
+/**
+ * (v300)QR の画面に何を出すかを切り替えます。部品の出し入れとボタンを決めるのは、ここ1か所だけです
+ * (上の noriShareMode の説明)。
+ *
+ * @param {string} mode … "show" / "camera" / "result" / "message"
+ */
+function setNoriShareMode(mode){
+
+    noriShareMode = mode;
+
+    noriShareCanvasEl.style.display  = (mode === "show")    ? "" : "none";
+    noriShareVideoEl.style.display   = (mode === "camera")  ? "" : "none";
+    noriShareHintEl.style.display    = (mode === "camera")  ? "" : "none";
+    noriShareResultEl.style.display  = (mode === "result")  ? "" : "none";
+    noriShareMessageEl.style.display = (mode === "message") ? "" : "none";
+
+    // カメラの間は枠の中を黒にします(映像が来るまで白く光らないように。特大表示のカメラと同じ)
+    noriShareFrameEl.classList.toggle("nori-share-frame-camera",mode === "camera");
+
+    /*
+    📷 は、カメラで探している間だけ隠します(探している最中に押しても意味が無いため)。
+    ⚠️ 消す(display:none)と ✕ が真ん中へ動きますが、ボタンの行は「真ん中寄せ」なので、
+       2つの時も1つの時も画面の芯をはさんで左右対称に並びます(特大表示と同じ決まり)。
+    */
+    if(noriShareReadBtnEl){
+
+        noriShareReadBtnEl.style.display = (mode === "camera") ? "none" : "";
+        noriShareReadBtnEl.title = (mode === "result") ? "もう一度読む" : "相手の QR を読む";
+
+    }
+
+}
+
+/**
+ * (v300)文を「意味の塊」ごとの span に分けて、要素に入れます(竹弘の決まり「文言は意味の塊で改行」)。
+ * "\n" の所では改行(<br>)を入れます。
+ *
+ * ⚠️ 文字は textContent で入れます(QR から読んだ曲名などが来ても、HTML として読まれないように)。
+ *
+ * @param {HTMLElement} el     … 入れる先
+ * @param {string[]}    chunks … 塊の並び
+ */
+function fillNoriShareChunks(el,chunks){
+
+    el.textContent = "";
+
+    for(const chunk of chunks){
+
+        if(chunk === "\n"){
+
+            el.appendChild(document.createElement("br"));
+
+            continue;
+
+        }
+
+        const span = document.createElement("span");
+        span.className = "text-chunk";
+        span.textContent = chunk;
+
+        el.appendChild(span);
+
+    }
+
+}
+
+/**
+ * (v300)枠の中に一言だけ出します(QR を作れない・カメラが使えない など)。
+ */
+function setNoriShareMessage(chunks){
+
+    fillNoriShareChunks(noriShareMessageEl,chunks);
+
+    setNoriShareMode("message");
 
 }
 
@@ -774,6 +1058,12 @@ function closeNoriSharePanel(){
 
     if(!noriSharePanelEl){ return; }
 
+    /*
+    ⚠️⚠️ (v300)カメラを必ず止めます。ここを忘れると、画面を閉じてもカメラのランプが点いたままになり、
+       電池を食い続けます(特大表示のカメラ v212 と同じ決まり)。
+    */
+    stopNoriShareCamera();
+
     noriSharePanelEl.style.display = "none";
 
     // 絵を捨てます(大きさを 0 にすると、中の絵のメモリが返る)
@@ -781,6 +1071,429 @@ function closeNoriSharePanel(){
     noriShareCanvasEl.height = 0;
 
     noriShareTrackId = null;
+    noriShareMode = "";
+
+}
+
+
+// ==========================================================
+// 6-2. カメラで相手の QR を読む(v300 = 段2)
+// ==========================================================
+/**
+ * カメラを開いて、相手の QR を探し始めます(🛌 の曲を開いた時・📷 が押された時)。
+ *
+ * 【流れ】
+ *     ① 枠をカメラの見た目にして「カメラを準備しています…」
+ *     ② QR を見つける道具(BarcodeDetector)を用意する。無い端末なら「この端末では QR を読めません」
+ *     ③ カメラを借りる(外カメラ・音は借りない)。断られたら理由を出す
+ *     ④ 映像を枠に流し、0.25秒ごとに QR を探す(scanNoriShareFrame)
+ *
+ * ⚠️ ②③ は待つ(await)ので、その間に閉じられることがあります。戻ってくるたびに番号
+ *    (noriShareCameraRequestNo)を確かめ、変わっていたら何もせずに終わります。借りた後に気づいた時は、
+ *    すぐ返します(誰も見ていないのにカメラが動き続けないように)。
+ */
+async function openNoriShareCamera(){
+
+    stopNoriShareCamera();
+
+    noriShareCameraRequestNo++;
+
+    const requestNo = noriShareCameraRequestNo;
+
+    noriShareLastSkipped = "";
+
+    setNoriShareMode("camera");
+
+    setNoriShareHint(["カメラを","準備しています…"]);
+
+    // ---- ② QR を見つける道具 ----
+    const why = await prepareNoriShareDetector();
+
+    if(requestNo !== noriShareCameraRequestNo){ return; }
+
+    if(why){
+
+        console.log("QR を読めません : " + why);
+
+        setNoriShareMessage(["この端末では、","QR を読めません。"]);
+
+        return;
+
+    }
+
+    /*
+    navigator.mediaDevices は、安全な接続(https)でないと存在しません(特大表示のカメラと同じ確かめ)。
+    */
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+
+        console.log("QR を読めません : この環境ではカメラを使えません(navigator.mediaDevices が無い)");
+
+        setNoriShareMessage(["この端末では、","カメラを使えません。"]);
+
+        return;
+
+    }
+
+    // ---- ③ カメラを借りる ----
+    let stream = null;
+
+    try{
+
+        /*
+        ⚠️⚠️ audio:false を必ず書きます(特大表示のカメラと同じ)。マイクまで借りると、曲が止まる恐れがあります。
+        facingMode:"environment" は外カメラ(画面と反対側)。ideal なので、無い端末では内カメラに譲ります。
+        */
+        stream = await navigator.mediaDevices.getUserMedia({
+            video : {
+                facingMode : { ideal:"environment" },
+                width      : { ideal:NORI_SHARE_CAMERA_WIDTH },
+                height     : { ideal:NORI_SHARE_CAMERA_HEIGHT }
+            },
+            audio : false
+        });
+
+    }
+    catch(error){
+
+        if(requestNo !== noriShareCameraRequestNo){ return; }
+
+        console.log("QR を読むカメラを開けませんでした :",error && error.name);
+
+        // 竹弘が「許可しない」を選んだ時(か、前に断ったまま覚えられている時)は、それと分かる言葉にします
+        const denied = (error && error.name === "NotAllowedError");
+
+        setNoriShareMessage(denied ? ["カメラの使用が","許可されていません。"] : ["カメラを","使えませんでした。"]);
+
+        return;
+
+    }
+
+    if(requestNo !== noriShareCameraRequestNo){
+
+        stopNoriShareTracks(stream);
+
+        return;
+
+    }
+
+    noriShareCameraStream = stream;
+
+    // ---- ④ 映像を流して、QR を探す ----
+    /*
+    ⚠️ playsInline(HTML の playsinline)と muted は、c014.html の <video> に書いてあります。
+       playsInline が無いと、映像が画面いっぱいに乗っ取られ、枠の中に収まりません。
+    */
+    noriShareVideoEl.srcObject = stream;
+
+    const playPromise = noriShareVideoEl.play();
+
+    /*
+    ⚠️ AbortError は🐛に出しません。映像が流れ始める前にカメラを止めた時(すぐ読めた・すぐ閉じた)に、
+       ブラウザが「再生を取りやめました」と返すだけで、困ることは何も起きていないためです。
+    */
+    if(playPromise && typeof playPromise.catch === "function"){
+        playPromise.catch(function(error){
+            if(error && error.name === "AbortError"){ return; }
+            console.log("QR を読むカメラの映像を流せませんでした :",error && error.name);
+        });
+    }
+
+    setNoriShareHint(["相手の QR を、","枠の中に","写してください"]);
+
+    const videoTrack = stream.getVideoTracks()[0];
+    const settings = (videoTrack && typeof videoTrack.getSettings === "function") ? videoTrack.getSettings() : {};
+
+    console.log(
+        "QR を読むカメラを開きました : 映像 " + (settings.width || "?") + "×" + (settings.height || "?") +
+        " / 読み取り BarcodeDetector(qr_code)・" + NORI_SHARE_SCAN_INTERVAL_MS + "ms ごと"
+    );
+
+    scanNoriShareFrame(requestNo);
+
+}
+
+/**
+ * QR を見つける道具(BarcodeDetector)を用意します。一度作ったら使い回します。
+ *
+ * @return {Promise<string>} 使えれば ""。使えない時は理由(🐛 に出すため文字で返す)
+ */
+async function prepareNoriShareDetector(){
+
+    if(noriShareDetector){ return ""; }
+
+    if(typeof window.BarcodeDetector !== "function"){
+        return "この Chrome には BarcodeDetector がありません";
+    }
+
+    try{
+
+        /*
+        getSupportedFormats は「この端末で見つけられるバーコードの種類」の一覧を返す命令です。
+        "qr_code" が入っていなければ、QR は見つけられません(Chrome の説明が勧める確かめ方)。
+        */
+        const formats = await window.BarcodeDetector.getSupportedFormats();
+
+        if(!formats || formats.indexOf("qr_code") < 0){
+            return "BarcodeDetector が QR に対応していません(対応 : " + (formats || []).join(",") + ")";
+        }
+
+        noriShareDetector = new window.BarcodeDetector({ formats:["qr_code"] });
+
+        return "";
+
+    }
+    catch(error){
+
+        return "BarcodeDetector を用意できませんでした : " + (error && error.name) + " " + (error && error.message);
+
+    }
+
+}
+
+/**
+ * 映像の今のひとコマから QR を探します。見つからなければ、NORI_SHARE_SCAN_INTERVAL_MS 後にもう一度。
+ *
+ * ⚠️ 番号(requestNo)が変わっていたら(閉じた・止めた・開き直した)、そこで終わります。
+ * ⚠️ 映像がまだ届いていない間(readyState が 2 より小さい)は探しません(探しても見つからない)。
+ *    readyState 2 は「今のひとコマはある」の印です。
+ */
+async function scanNoriShareFrame(requestNo){
+
+    if(requestNo !== noriShareCameraRequestNo){ return; }
+
+    if(noriShareDetector && noriShareVideoEl.readyState >= 2){
+
+        let codes = [];
+
+        try{
+
+            // detect は、見つけたバーコードの一覧を返します(rawValue が中の文字)
+            codes = await noriShareDetector.detect(noriShareVideoEl);
+
+        }
+        catch(error){
+
+            if(requestNo === noriShareCameraRequestNo){
+                console.log("QR を探せませんでした(探し続けます) :",error && error.name,error && error.message);
+            }
+
+        }
+
+        if(requestNo !== noriShareCameraRequestNo){ return; }
+
+        for(const code of (codes || [])){
+
+            if(code && typeof code.rawValue === "string" && code.rawValue !== ""){
+
+                if(handleNoriShareScanned(code.rawValue)){ return; }
+
+            }
+
+        }
+
+    }
+
+    noriShareScanTimer = setTimeout(function(){ scanNoriShareFrame(requestNo); },NORI_SHARE_SCAN_INTERVAL_MS);
+
+}
+
+/**
+ * 見つけた QR の文字を確かめて、どうするかを決めます(冒頭の【QR を読む仕組み】)。
+ *
+ * @return {boolean} 探すのをやめたら true(読めた・読めないと決まった)。探し続けるなら false
+ */
+function handleNoriShareScanned(text){
+
+    const parsed = parseNoriSharePayload(text);
+
+    if(parsed.ok){
+
+        stopNoriShareCamera();
+
+        showNoriShareResult(parsed.payload,text);
+
+        return true;
+
+    }
+
+    if(parsed.why === "newer"){
+
+        stopNoriShareCamera();
+
+        console.log("新しい版のノリRun のデータなので読めません : 版 " + parsed.v + "(このアプリは版 " + NORI_SHARE_FORMAT_VERSION + " まで)");
+
+        setNoriShareMessage(["新しいノリRun の","データです。","\n","アプリを新しくしてから、","読んでください。"]);
+
+        return true;
+
+    }
+
+    if(parsed.why === "broken"){
+
+        stopNoriShareCamera();
+
+        console.log("ノリRun の QR ですが、数字がおかしいので読めません : " + Array.from(String(text)).slice(0,80).join(""));
+
+        setNoriShareMessage(["ノリ注入のデータを","読み取れませんでした。"]);
+
+        return true;
+
+    }
+
+    // ---- ノリRun の QR ではない(ほかのアプリの QR)→ 一言出して、探し続ける ----
+    if(text !== noriShareLastSkipped){
+
+        noriShareLastSkipped = text;
+
+        console.log("ノリRun の QR ではないので読み飛ばしました : " + Array.from(String(text)).slice(0,40).join(""));
+
+    }
+
+    flashNoriShareHint(["ノリRun の QR では","ありません"]);
+
+    return false;
+
+}
+
+/**
+ * 読めたデータを枠の中に出します(段2 は出すだけ。保存しない)。
+ *
+ * ⚠️ 曲名などは QR から読んだ「外から来た文字」です。必ず textContent で入れます。
+ *
+ * @param {Object} payload … parseNoriSharePayload の payload
+ * @param {string} text    … QR の中の文字(🐛 に出すため)
+ */
+function showNoriShareResult(payload,text){
+
+    const track = (typeof libraryMap !== "undefined") ? libraryMap[noriShareTrackId] : null;
+
+    const match = compareNoriShareDuration(payload,track);
+
+    const box = noriShareResultEl;
+
+    box.textContent = "";
+
+    const addLine = function(className,chunks){
+        const line = document.createElement("div");
+        line.className = className;
+        fillNoriShareChunks(line,chunks);
+        box.appendChild(line);
+        return line;
+    };
+
+    const addRow = function(label,value){
+        const row = document.createElement("div");
+        row.className = "nori-share-row";
+        const k = document.createElement("span");
+        k.className = "nori-share-k";
+        k.textContent = label;
+        const v = document.createElement("span");
+        v.className = "nori-share-v";
+        v.textContent = value;
+        row.appendChild(k);
+        row.appendChild(v);
+        box.appendChild(row);
+    };
+
+    addLine("nori-share-result-title",["📥 ノリ注入のデータ"]);
+
+    const theirTitle = (payload.t || "(曲名なし)") + (payload.a ? " / " + payload.a : "");
+    const myTitle = track
+        ? ((typeof buildTitleText === "function") ? buildTitleText(track) : (track.title || track.file_name || ""))
+        : "";
+
+    addRow("送った曲",theirTitle + (payload.dur ? "(" + formatNoriShareClock(payload.dur,0) + ")" : ""));
+    addRow("この曲",myTitle + (track && track.duration ? "(" + formatNoriShareClock(track.duration,0) + ")" : ""));
+
+    if(!match.known){
+
+        addLine("nori-share-judge nori-share-judge-warn",["⚠️ 曲の長さを","比べられません"]);
+
+    }
+    else if(match.same){
+
+        addLine("nori-share-judge nori-share-judge-ok",["✅ 長さが同じです","(差 " + match.diff.toFixed(1) + "秒)"]);
+
+    }
+    else{
+
+        addLine("nori-share-judge nori-share-judge-warn",["⚠️ 長さが " + match.diff.toFixed(1) + "秒 違います。","別の版かもしれません"]);
+
+    }
+
+    addRow("BPM",payload.bpm.toFixed(2));
+    addRow("1拍目",formatNoriShareClock(payload.s,2));
+    addRow("接続点",formatNoriShareClock(payload.e,2));
+
+    addLine("nori-share-note",["(試験中:","まだ保存しません)"]);
+
+    setNoriShareMode("result");
+
+    console.log(
+        "ノリ注入のデータを読み取りました : この曲 " + (track ? track.file_name : "?") +
+        " / 送った曲 " + (payload.t || "?") +
+        " / 長さの差 " + (match.known ? match.diff.toFixed(2) + "秒" + (match.same ? "(同じ曲のよう)" : "(⚠️ 違う)") : "比べられない") +
+        " / 中身 : " + Array.from(String(text)).slice(0,400).join("")
+    );
+
+}
+
+/**
+ * 枠の下の一言を入れます(カメラの間だけ見えます)。
+ */
+function setNoriShareHint(chunks){
+
+    clearTimeout(noriShareHintTimer);
+
+    fillNoriShareChunks(noriShareHintEl,chunks);
+
+}
+
+/**
+ * 枠の下に一言を NORI_SHARE_HINT_FLASH_MS だけ出し、その後「相手の QR を…」に戻します。
+ */
+function flashNoriShareHint(chunks){
+
+    setNoriShareHint(chunks);
+
+    noriShareHintTimer = setTimeout(function(){
+        setNoriShareHint(["相手の QR を、","枠の中に","写してください"]);
+    },NORI_SHARE_HINT_FLASH_MS);
+
+}
+
+/**
+ * カメラを止めます(閉じる時・読めた時・アプリが裏へ回った時・開き直す時)。
+ *
+ * 番号を1つ進めるので、許可を待っている途中・QR を探している途中の処理は、戻ってきた時に気づいて終わります。
+ */
+function stopNoriShareCamera(){
+
+    noriShareCameraRequestNo++;
+
+    clearTimeout(noriShareScanTimer);
+    clearTimeout(noriShareHintTimer);
+
+    if(noriShareCameraStream){
+
+        stopNoriShareTracks(noriShareCameraStream);
+
+        noriShareCameraStream = null;
+
+    }
+
+    if(noriShareVideoEl){ noriShareVideoEl.srcObject = null; }
+
+}
+
+/**
+ * 映像の流れを止めます(カメラのランプを消す)。
+ */
+function stopNoriShareTracks(stream){
+
+    if(!stream || typeof stream.getTracks !== "function"){ return; }
+
+    for(const track of stream.getTracks()){ track.stop(); }
 
 }
 
@@ -841,3 +1554,54 @@ if(noriSharePanelEl){
     noriSharePanelEl.addEventListener("click",closeNoriSharePanel);
 
 }
+
+/*
+(v300)枠の中のタップ。QR を出している時("show")は、今までどおり画面を閉じます。
+カメラ・読めた結果・一言の時は閉じません(構え直す時や読む時に、枠に指が触れて閉じないように。
+特大表示のカメラ v262 と同じ考え方)。閉じたい時は ✕ か、枠の外のグレーの所を押します。
+*/
+if(noriShareFrameEl){
+
+    noriShareFrameEl.addEventListener("click",function(event){
+
+        if(noriShareMode !== "show"){ event.stopPropagation(); }
+
+    });
+
+}
+
+/*
+(v300)📷(相手の QR を読む / もう一度読む)。
+⚠️ 頭で stopPropagation() を呼びます。呼ばないと、押した合図が画面まで上がって、画面が閉じます。
+*/
+if(noriShareReadBtnEl){
+
+    noriShareReadBtnEl.addEventListener("click",function(event){
+
+        event.stopPropagation();
+
+        if(!noriShareTrackId){ return; }
+
+        openNoriShareCamera();
+
+    });
+
+}
+
+/*
+(v300)アプリが裏へ回ったら(ほかのアプリに切り替えた・画面を消した)、カメラを止めます。
+裏で借りたままにしないためです(電池・ほかのアプリがカメラを使えなくなる)。戻ったら 📷 で読み直せます。
+*/
+document.addEventListener("visibilitychange",function(){
+
+    if(document.hidden && noriShareCameraStream){
+
+        stopNoriShareCamera();
+
+        console.log("アプリが裏へ回ったので、QR を読むカメラを止めました");
+
+        setNoriShareMessage(["カメラを止めました。","\n","📷 で、もう一度","読めます。"]);
+
+    }
+
+});
