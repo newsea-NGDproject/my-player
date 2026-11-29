@@ -634,9 +634,9 @@ function closeMyPitchSetting() {
     文言と「設定」ボタンの行き先を、初期設定用に戻しておきます。
 
     この画面はアプリ内で1つしかない共有の部品なので、**借りたら
-    元の状態に戻す**のが決まりです。戻し忘れると、dbclr.htmlで
-    DBを消して初期設定をやり直した時に、見出しが「マイピッチ設定」の
-    ままになります。
+    元の状態に戻す**のが決まりです。戻し忘れると、DBクリア(v305 から🐛の中。
+    v304 までは dbclr.html)でDBを消して初期設定をやり直した時に、見出しが
+    「マイピッチ設定」のままになります。
     */
     document.getElementById("init-screen-title").textContent = "ノリRun 初期設定";
     document.getElementById("init-later-note").style.display = "";
@@ -772,12 +772,12 @@ function logBootStage(stage){
 XPERIA の「Musicフォルダの許可の答えが返らない」状態は、一度許可をもらうと消えてしまうかもしれない。
 → 調べたいことを、1回の起動で全部取れるようにします。しかも🐛の記録は読み込み直すと消えるので、起動まわりの記録だけは
   この端末の localStorage(アプリを閉じても残る、小さな書き置き帳)にも残し、次の起動の🐛の最初にまとめて出します
-  (showSavedBootDiag)。c011.html(オープニング)も同じ帳面に書きます(オープニングには🐛が無いため)。
+  (showSavedBootDiag)。(v303〜v304 は c011.html〔オープニングの別のページ〕も同じ帳面に書いていた。v305 で
+  オープニングがこのページの中になったので、c011 の分は無くなった)
 
   調べること:
     ・どの開き方か(インストール版 / ブラウザ版・ふつうに開いた / 読み込み直し / タブの復元)・前のページ・Chrome の版
-    ・オープニング(c011)で尋ねた答えと、かかった時間(1秒を過ぎてから返った時は、その時間も)
-    ・c014 で尋ねた答えと時間、遅れて返った時間
+    ・尋ねた答えと時間、遅れて返った時間
     ・曲のファイルの鍵も、尋ねると答えが返らないか(フォルダの鍵だけの話か)= probeTrackHandlesDiag
     ・「前回設定を登録します」を押した時:タップの有効期限(userActivation)・Chrome の確認の画面が出たか
       (画面から目が離れた blur / 隠れた visibilitychange の時刻)・答えと時間 = startPermissionRequestDiag
@@ -786,10 +786,10 @@ XPERIA の「Musicフォルダの許可の答えが返らない」状態は、�
 ⚠️ 動き(どの画面を出すか・いつ出すか)は v302 と1つも変えていません。記録するだけです。
    調べるために尋ねる命令は queryPermission(許可があるかを聞くだけ)と getFile(ファイルを開くだけ)で、
    許可の状態は変えません。答えが返らなくても、BOOT_DIAG_PROBE_MS で待つのをやめます。
-⚠️ 原因が分かったら、この節の関数と、それを呼ぶ行(どれも「(v303)」の印付き)と、c011.html の同じ印の行を消してよい。
+⚠️ 原因が分かったら、この節の関数と、それを呼ぶ行(どれも「(v303)」の印付き)を消してよい。
    localStorage の norirun_boot_diag も要らなくなる(残っていても害は無い)。
 */
-const BOOT_DIAG_KEY = "norirun_boot_diag";   // ⚠️ c011.html の NORI_BOOT_DIAG_KEY と同じ名前
+const BOOT_DIAG_KEY = "norirun_boot_diag";
 const BOOT_DIAG_MAX_LINES = 200;             // 帳面に残す行の数(古い行から捨てる)
 const BOOT_DIAG_PROBE_MS = 3000;             // 調べる時に答えを待つ長さ(本番の1秒とは別。調べるだけなので長め)
 
@@ -829,14 +829,14 @@ function recordBootDiag(text) {
 
 }
 
-/** 帳面に残っている記録(前回までの起動 + 今回のオープニング)を、🐛にまとめて出します */
+/** 帳面に残っている記録(前回までの起動)を、🐛にまとめて出します */
 function showSavedBootDiag() {
 
     let list = [];
 
     try { list = JSON.parse(localStorage.getItem(BOOT_DIAG_KEY) || "[]"); } catch (error) { list = []; }
 
-    console.log("【開発用調査ログ】(v303)この端末に残してある起動の記録(前回まで + 今回のオープニング。" + list.length + " 行)\n" +
+    console.log("【開発用調査ログ】(v303)この端末に残してある起動の記録(前回まで。" + list.length + " 行)\n" +
                 (list.length ? list.join("\n") : "(まだ無い)"));
 
 }
@@ -1421,51 +1421,11 @@ async function requestSavedMusicFolderPermissionAndNext() {
 }
 
 /*
-(v302)起動オープニング(c011.html)が、裏で確かめた Musicフォルダの許可を置いておく場所の名前です。
-⚠️ c011.html の同じ名前(NORI_EARLY_CHECK_KEY)と必ず同じにすること(片方だけ変えると、結果が届かない)。
-
-sessionStorage は「このタブを閉じるまで残る、小さな書き置き」です。ページを移っても(c011 → c014)残ります。
+(v305)v302〜v304 にあった「起動オープニング(c011.html)が裏で確かめた許可の書き置き」
+(EARLY_FOLDER_CHECK_KEY・EARLY_FOLDER_CHECK_FRESH_MS・readEarlyFolderPermissionCheck)は外しました。
+オープニングもこのページの中(js/opening.js)になり、その5秒の裏で startRouteB が自分で1秒まで確かめるので、
+先回りが要らなくなったためです(判断が c011 と c014 の2か所に分かれていたのを、1か所に戻した)。
 */
-const EARLY_FOLDER_CHECK_KEY = "norirun_folder_permission_early";
-
-/*
-(v302)起動オープニングの結果を使ってよい古さ(ms)。これより古い結果は使わず、ここで確かめ直します。
-オープニングから c014 まではふつう数秒(開発中は DBCLR の画面で止まることがあるので、少し長めに)。
-*/
-const EARLY_FOLDER_CHECK_FRESH_MS = 60000;
-
-/**
- * (v302)起動オープニング(c011.html)が確かめた許可の結果を読みます。読んだら消します
- * (この画面を読み込み直した時に、古い結果を使わないため)。
- *
- * @return {Object|null} { state:"granted" | "prompt" | "denied" | "timeout" | "error" , at:時刻 }。
- *                       無い・古い・許可の結果でない(DB が無い・初期設定前 など)時は null
- */
-function readEarlyFolderPermissionCheck() {
-
-    let saved = null;
-
-    try {
-
-        const text = sessionStorage.getItem(EARLY_FOLDER_CHECK_KEY);
-
-        sessionStorage.removeItem(EARLY_FOLDER_CHECK_KEY);
-
-        saved = text ? JSON.parse(text) : null;
-
-    } catch (error) {
-
-        return null;
-
-    }
-
-    if (!saved || typeof saved.at !== "number" || Date.now() - saved.at > EARLY_FOLDER_CHECK_FRESH_MS) { return null; }
-
-    const known = ["granted", "prompt", "denied", "timeout", "error"];
-
-    return (known.indexOf(saved.state) >= 0) ? saved : null;
-
-}
 
 /**
  * (v302)許可を尋ねた答えを、遅れてでも待ちます。「許可あり」が返ってきて、まだ「前回設定を登録します」の
@@ -1780,17 +1740,15 @@ async function startRouteB() {
         v77 から用意してあった「前回設定を登録します」の画面は「切れている」と答えが返った時に出す作りだったので、
         答えが返らない時はそこまでたどり着けなかった。
 
-        【竹弘と決めた形(2026-11-29「Aにします」+「c011.htmlの中で1秒を待つ形に」)】
+        【今の形(v305。竹弘と決めた「A」2026-11-29 + 起動の画面の1本化)】
 
-          ⓐ 起動オープニング(c011.html)の裏で、先に許可を確かめておく(1秒まで待つ)。
-             結果は sessionStorage に置いてあるので、ここで読む(readEarlyFolderPermissionCheck)。
-             「切れている」「答えが無い」と分かっていれば、待たずにすぐ「前回設定を登録します」の画面を出す
-          ⓑ オープニングを通らずにこの画面が開いた時(タブを開き直した・読み込み直した時)や、オープニングでは
-             「許可あり」だった時は、ここでもう一度確かめる。答えを待つのは1秒まで(FOLDER_PERMISSION_QUERY_TIMEOUT_MS)
-          ⓒ 1秒で答えが無い時は「前回設定を登録します」の画面を出し、その後も答えを待ち続ける。
+          ⓐ ここで許可を尋ね、答えを待つのは1秒まで(FOLDER_PERMISSION_QUERY_TIMEOUT_MS)。
+             この間は、起動オープニング(js/opening.js。5秒)が画面に被さっているので、待っているのは見えない。
+             (v302〜v304 は、別のページだった c011 の裏で先に確かめて書き置きを渡していた。v305 で外した)
+          ⓑ 1秒で答えが無い時は画面を出し、その後も答えを待ち続ける。
              遅れて「許可あり」が返ってきたら、ボタンを押さなくても自動でメインメニューへ進む(watchLateFolderPermission)
 
-          許可が残っている人(ほとんど)は、今までどおりボタン無しですぐメインメニュー。白い画面で待つのは最大1秒。
+          許可が残っている人(ほとんど)は、今までどおりボタン無しですぐメインメニュー。
 
         【v304 で変えたこと(v303 の XPERIA の記録。FOLDER_RESETUP_CHUNKS の説明)】
           答えが返らない(timeout)・尋ねる命令がエラーになった(error)時は、「前回設定を登録します」を押しても
@@ -1798,38 +1756,6 @@ async function startRouteB() {
           「切れている」と答えが返った時(prompt / denied)は、今までどおり「前回設定を登録します」
           (押すと Chrome の「許可しますか?」が出る。Android の Chrome は、サイトのタブを全部閉じると許可が切れる作り)。
         */
-        // 【開発用調査ログ】(v303)オープニングの書き置きを、読む(=消す)前にそのまま残します
-        try {
-            recordBootDiag("オープニングの書き置き : " + (sessionStorage.getItem(EARLY_FOLDER_CHECK_KEY) || "なし"));
-        } catch (error) {
-            recordBootDiag("オープニングの書き置き : 読めない " + (error && error.name));
-        }
-
-        const early = readEarlyFolderPermissionCheck();
-
-        if (early && early.state !== "granted") {
-
-            const earlyMode = chooseFolderSetupMode(early.state);
-
-            // 【開発用調査ログ】(v301)
-            logBootStage("⑥ フォルダの許可 = " + early.state + "(起動オープニングで確かめた)→ " + describeFolderSetupMode(earlyMode));
-
-            // 【開発用調査ログ】(v303)
-            recordBootDiag("フォルダの許可 = " + early.state + "(オープニングで確かめた)→ " + describeFolderSetupMode(earlyMode) + "(起動から " + formatBootDiagMs(bootStartMs) + ")");
-
-            showFolderSetupScreen(earlyMode);
-
-            // ⓒ 念のためもう一度尋ね、遅れて「許可あり」が返ってきたら自動で進みます
-            // (v304)鍵が壊れていて尋ねる命令がその場でエラーを投げても、ここで止まらないように Promise.resolve().then で包む
-            watchLateFolderPermission(Promise.resolve().then(function () { return dirHandle.queryPermission({ mode: "read" }); }));
-
-            // 【開発用調査ログ】(v303)曲の鍵も答えないかを、裏で調べます(調べるだけ)
-            probeTrackHandlesDiag(describeFolderSetupMode(earlyMode));
-
-            return;
-
-        }
-
         // 【開発用調査ログ】(v303)
         const queryStartMs = performance.now();
 
@@ -1848,12 +1774,12 @@ async function startRouteB() {
         const mode = chooseFolderSetupMode(permission);
 
         // 【開発用調査ログ】(v301)
-        logBootStage("⑥ フォルダの許可 = " + permission + (early ? "(起動オープニングでは granted)" : "") +
+        logBootStage("⑥ フォルダの許可 = " + permission +
                      (permission === "granted" ? " → メインメニュー" : " → " + describeFolderSetupMode(mode)));
 
         // 【開発用調査ログ】(v303)
-        recordBootDiag("フォルダの許可 = " + permission + "(c014 で尋ねた・" + formatBootDiagMs(queryStartMs) + "。" +
-                       (early ? "オープニングでは granted" : "オープニングの結果なし") + ")");
+        recordBootDiag("フォルダの許可 = " + permission + "(尋ねて " + formatBootDiagMs(queryStartMs) + ")" +
+                       (permission === "granted" ? "" : " → " + describeFolderSetupMode(mode)));
 
         // 権限が残っている場合は、そのままメインメニューへ進む
         if (permission === "granted") {
