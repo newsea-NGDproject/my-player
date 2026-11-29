@@ -476,7 +476,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- ブラウザタイトル -->
     <title>
 
-        (v300)ノリRun
+        (v301)ノリRun
         メインメニュー
 
     </title>
@@ -11557,6 +11557,82 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         originalConsoleError.apply(console,arguments);
         appendLine("[ERROR] " + formatArgs(arguments),true);
     };
+
+    /*
+    ---- (v301)誰も受け止めなかったエラーも🐛に出します ----
+
+    竹弘の報告(2026-11-29):v278 のまま使っていなかった S20・XPERIA を v300 にすると、真っ白の画面のまま
+    起動しない(🐛 と「<」だけ動く)。🐛 のログにはエラーが1行も無かった。
+    → 🐛 は console.log / console.error だけを受け取る作りで、「誰も catch しなかったエラー」は出ていなかった。
+
+        error              … プログラムの途中で起きて、誰も受け止めなかったエラー(ファイルと行も出す)
+                             第3引数の true(捕まえる段階で受け取る)にすると、<script> のファイルを
+                             読み込めなかった時も届きます(その時 event.target は <script> の要素)
+        unhandledrejection … 約束(Promise)が失敗したのに、誰も .catch しなかった時
+
+    ⚠️ 画像など、<script>・<link> 以外のファイルを読み込めなかった時は出しません(ジャケの一時URLなどで行が増えすぎるため)。
+    ⚠️ このブロック(開発用デバッグログパネル)ごと消せば消えます。
+    */
+    /*
+    エラーの場所の行(stack)を、読みやすく縮めます。
+    「https://…/my-player/js/setup.js:812:9」のような長い道のりを「setup.js:812:9」にし、頭の3行だけにします。
+    */
+    function shortenStack(stack){
+
+        return String(stack || "")
+            .split("\n")
+            .slice(0,3)
+            .map(function(line){
+                return line.trim().replace(/(?:https?|file):\/\/[^\s)]*\/([^\/\s)]+)/g,"$1");
+            })
+            .join(" / ");
+
+    }
+
+    window.addEventListener("error",function(event){
+
+        const target = event.target;
+
+        if(target && target !== window){
+
+            if(target.tagName === "SCRIPT" || target.tagName === "LINK"){
+                appendLine("[未処理] ファイルを読み込めませんでした : " + (target.src || target.href || target.tagName),true);
+            }
+
+            return;
+
+        }
+
+        const file = String(event.filename || "").split("/").pop();
+
+        appendLine("[未処理のエラー] " + (event.message || "") + " (" + file + " " + event.lineno + ":" + event.colno + ")",true);
+
+        if(event.error && event.error.stack){
+            appendLine("    " + shortenStack(event.error.stack),true);
+        }
+
+    },true);
+
+    window.addEventListener("unhandledrejection",function(event){
+
+        const reason = event.reason;
+
+        let text = "";
+
+        if(reason instanceof Error){ text = reason.name + ": " + reason.message; }
+        else if(typeof reason === "string"){ text = reason; }
+        else{
+            try{ text = JSON.stringify(reason); }
+            catch(e){ text = String(reason); }
+        }
+
+        appendLine("[未処理の約束の失敗] " + text,true);
+
+        if(reason && reason.stack){
+            appendLine("    " + shortenStack(reason.stack),true);
+        }
+
+    });
 
     document.getElementById("debug-log-clear").onclick = function(){
         logBody.innerHTML = "";
