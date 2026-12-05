@@ -477,6 +477,24 @@ function drawRuler(centerBpm){
  */
 function drawOutOfRangeMask(centerBpm,width,height,centerX){
 
+    /*
+    (v307)js/player.js をまだ読み込んでいない間は、グレーを描かずに戻ります。
+
+    今どの曲かを表す currentTrackId は、js/player.js の中で作る変数です。c014.html は
+    このファイル(pitch.js)を player.js より先に読み込むので、その間は currentTrackId がまだ存在しません。
+    起動の途中(オープニングの裏)で画面の高さが変わると、9. の ResizeObserver がその間に定規を描き、
+    ここで「currentTrackId is not defined」のエラーになっていました(前からの穴。v301 から🐛が拾うので見えた。
+    devlog/起動.md「7.」)。描くのを1回あきらめるだけで、その後は正常でした。
+
+    typeof は「この名前の中身は何の種類か」を文字で返す命令です。ふつうに名前を書くと、存在しない名前は
+    エラーになりますが、typeof だけは例外で、存在しない名前には "undefined" を返します(エラーにならない)。
+    なので「まだ作られていないか」を安全に確かめられます。
+
+    その間は曲を選んでいないのと同じなので、下の !track の時と同じく、目盛りだけの定規になります。
+    player.js を読み終われば、次に描く時から今までどおりグレーが出ます。
+    */
+    if(typeof currentTrackId === "undefined"){ return; }
+
     const track = libraryMap[currentTrackId];
 
     // 曲を選んでいない間は、そもそも設定できる範囲が決まりません
