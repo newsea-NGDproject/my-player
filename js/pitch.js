@@ -583,9 +583,14 @@ function applyTempo(rate,shouldSave,keepMyPitch){
     webkitPreservesPitch も一緒に指定しているのは、古いブラウザが
     こちらの名前しか知らないためです。片方を知らないブラウザは
     その行を黙って無視するので、両方書いておくのが安全です。
+
+    (v310)v309 までは、ここでいつも true(音程維持を入れる)にしていました。
+    速さが 1.0倍の近く(±5%)だと、音程維持の WSOLA が雑音を出すので、その時だけ切ります
+    (竹弘の相談 2026-12-05「元ピッチ 76 の曲を 77 にするとノイズ」。理由は js/deck.js の decideDeckPreservesPitch)。
+    答えは js/deck.js の applyDeckPreservesPitch の1か所で決めます(🕺 の applyPitchToDeck と同じ決め方)。
+    ちょうど 1.0倍(速さを変えていない時)は今までどおり入れたままです。
     */
-    audioPlayer.preservesPitch = true;
-    audioPlayer.webkitPreservesPitch = true;
+    applyDeckPreservesPitch(audioPlayer,safeRate);
     audioPlayer.playbackRate = safeRate;
 
     // 今鳴らしているテンポ(小数は出さず、1BPM単位に丸めます)。🕺 では走るテンポ

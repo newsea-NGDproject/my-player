@@ -245,6 +245,13 @@ WSOLAは計算が間に合わないと、探索を打ち切って似ていない
 貼ります。すると波の周期が乱れ、それが「音程のヨレ」として
 聞こえます。**2曲同時のWSOLAが、その負荷の正体でした。**
 
+⚠️ (v310 で訂正)上の3行の見立て(重さで探索を打ち切る)は外れていました。
+   Chrome の本体のコード(media/filters/audio_renderer_algorithm.cc)には、計算が間に合わない時に
+   探索を打ち切る作りはありません。竹弘の聴き比べ(2026-12-06)で、このヨレは「1.0倍の近く(±4% くらい)で
+   WSOLA が出す雑音」と同じ音だと分かりました。非力な XPERIA でもひどくならないので、重さではありません。
+   1.0倍の近くの雑音は、下の decideDeckPreservesPitch(v310)で音程維持を切って避けます。
+   この名簿(音量0の助走中は音程維持を切る)は、聞こえない音の計算を減らせて害も無いので、そのまま残します。
+
 【なぜ音程が狂わないのか】
 
 助走中は preservesPitch を切る(false)ので、その間の裏デッキは
@@ -301,9 +308,152 @@ function setDeckSilentPreRoll(deck,on){
     名簿だけ直して applyPitchToDeck() が次に呼ばれるのを待つ作りだと、
     **呼ばれないまま音が聞こえ始める**場面で音程が狂ったままになります。
     旗を下ろした瞬間に必ず正しくなる、という形にしておきます。
+
+    (v310)v309 までは「旗を下ろしたら音程維持を入れる」(!on)でしたが、下ろした時も
+    applyDeckPreservesPitch に決めてもらいます。1.0倍の近くの曲は、旗を下ろした後も音程維持を切ったまま
+    (下の decideDeckPreservesPitch)。速さはこのデッキに今当たっている値(deck.playbackRate)で見ます
+    (接続の瞬間なら、追いかけ補正を止めて本来の速さへ戻した後の値)。
     */
-    deck.preservesPitch = !on;
-    deck.webkitPreservesPitch = !on;
+    applyDeckPreservesPitch(deck,deck.playbackRate);
+
+}
+
+/*
+---- (v310)1.0倍の近くでは、音程維持を切る ----
+
+竹弘の相談(2026-12-05):元ピッチ 76 の曲を 77 にすると雑音が出て音が悪くなる。80 や 70 では雑音が少ない。
+竹弘の聴き比べ(2026-12-06):79(+3.9%)はまだ雑音あり・80(+5.3%)でほぼ消える。
+
+【なぜ 1.0倍の近くほど悪いのか】
+音程維持(preservesPitch)をオンにすると、Chrome は WSOLA で速さを変えます。曲を 20ms のカケラに切り、
+10ms ごとに「いちばん似た形の場所」を探して貼り合わせ、速くしたいぶんはどこかを少しずつ飛ばします
+(Chrome の media/filters/audio_renderer_algorithm.cc。探す範囲は ±15ms)。
+
+    1.013倍(76 → 77)… 10ms ごとに飛ばしたい量は 0.13ms だけ
+    1.053倍(76 → 80)… 0.53ms
+
+飛ばす量がまとまっていれば、波1つぶんのきれいな切れ目で飛べます。ほんのわずかな時は「波の一部だけずれた
+カケラ」どうしを重ねて貼ることが増え、少しずれた同じ音を重ねるので濁って聞こえる(のりの見立て)。
+Chrome の開発者も、部品の説明書き(audio_renderer_algorithm.h の resampler_)に「1.0倍に近い速さでは、
+WSOLA が出す目立つ雑音を防ぐためにリサンプラーを使う。そのかわり音の高さは変わる」と書いています。
+ただ今の本体のコードは、音程維持がオンの時は 1.0倍の近くでも WSOLA を使い、リサンプラーに切り替わるのは
+音程維持を切った時だけでした。だから、ノリRun の側で切ります。
+
+⚠️ 計算の重さとは関係ありません。WSOLA の計算の量は速さによらず同じで(10ms ごとに同じ範囲を探す)、
+   1.0倍に近いほど「探さずにそのままつなぐ」回が増えるので、むしろ軽いくらいです。
+   77 ÷ 76 も 80 ÷ 76 も割り切れない数なので、四捨五入しても何も変わりません(竹弘の質問 2026-12-05)。
+
+【切るとどうなるか】
+Chrome はリサンプラー(テープを少し速く回すような鳴らし方)で鳴らすので、WSOLA の雑音は出ません。計算も軽くなります。
+そのかわり音の高さが少し上下します(1200 × log2(速さ) セント。半音 = 100 セント):
+
+    1.013倍(76 → 77)… +23 セント    1.039倍(76 → 79)… +67 セント    ±5% の端 … 約 ±85 セント
+
+⚠️ テンポ(曲の進む速さ)は1ミリも変わりません。音程維持は「音の作り方」だけを変えるもので、時間の進み方
+   (playbackRate)には影響しないからです(上の v176 の名簿で実証済み)。接続・アシスト・同期モードの拍は今までどおり。
+
+【決めたこと】
+  ・速さが 1.0倍 ± PITCH_FREE_RATE_RANGE(5%)の内側なら切る。竹弘「聴いて確かめます。v310お願いします。
+    但し、違和感が大きい場合には元に戻したいです」(2026-12-06)
+  ・遅い側も同じ ±5%(遅い側は 70 = −7.9% しか聴いていないので、v310 の試験で 73・72 も聴いて確かめる)
+  ・ちょうど 1.0倍(メインメニューで速さを変えていない時)は今までどおり音程維持を入れておく。この時 Chrome は
+    WSOLA もリサンプラーも使わず、曲をそのまま鳴らす(audio_renderer_algorithm.cc の kPassthrough)ので、変える理由が無い
+
+⚠️ **元に戻す時は、PITCH_FREE_RATE_RANGE を 0 にするだけ**で v309 までと同じ動きになります(どの速さでも音程維持を入れる)。
+⚠️ 定規で境目(76 の曲なら 79 ⇔ 80)をまたぐと、その場で切り替わり、キーが元に戻ります(約 0.7 半音)。
+⚠️ 音程維持を入れるか切るかは、ここ(decideDeckPreservesPitch)の1か所で決めます。v309 までは js/deck.js の2か所と
+   js/pitch.js の1か所が別々に決めていました。3か所とも applyDeckPreservesPitch を呼ぶ形にしたので、
+   新しく速さを当てる所を作る時も、必ずこれを通すこと(1か所だけ直し忘れると、そこだけ雑音が戻る)。
+*/
+const PITCH_FREE_RATE_RANGE = 0.05;
+
+/*
+(v310)デッキごとに「いま 1.0倍の近くなので音程維持を切っているか」の控えです。
+🐛 に、切った時・入れ直した時だけ1行出すために使います(定規を動かすたびに出ると多すぎるため)。
+Map の使い方は上の deckObjectUrls の説明と同じです。
+*/
+const deckPitchFreeNearOne = new Map();
+
+/**
+ * (v310)その速さが「1.0倍の近く(音程維持を切る範囲)」かを返します。
+ *
+ * ちょうど 1.0倍は含めません(Chrome がそのまま鳴らすので、今までどおり)。
+ * 小数の計算で 0.9999999… のようになっても 1.0倍として扱えるよう、ごく小さい差(0.000001)は 1.0倍とみなします。
+ * Math.abs は「マイナスを取った大きさ」を返す命令です(遅い側も速い側も、1.0 からの離れ具合だけを見るため)。
+ *
+ * @param  {number} rate - 速さ(1.0 で等速)
+ * @return {boolean} true = 1.0倍の近く(切る)
+ */
+function isPitchFreeRate(rate){
+
+    const distance = Math.abs(rate - 1);
+
+    if(distance < 0.000001){ return false; }
+
+    return distance < PITCH_FREE_RATE_RANGE;
+
+}
+
+/**
+ * (v310)このデッキで、音程維持(preservesPitch)を使うかを決めます。答えはここ1か所で決めます。
+ *
+ *   音量0で助走中(上の v176 の名簿)… 切る(聞こえない音の計算を減らす)
+ *   速さが 1.0倍の近く(±5%)      … 切る(WSOLA の雑音を避ける。上の説明)
+ *   それ以外                       … 使う(今までどおり。声の高さを保つ)
+ *
+ * @param  {HTMLAudioElement} deck - 対象のデッキ
+ * @param  {number}           rate - このデッキに当てる速さ
+ * @return {boolean} true = 音程維持を使う(WSOLA) / false = 切る(リサンプラー)
+ */
+function decideDeckPreservesPitch(deck,rate){
+
+    if(deckSilentPreRoll.has(deck)){ return false; }
+
+    if(isPitchFreeRate(rate)){ return false; }
+
+    return true;
+
+}
+
+/**
+ * (v310)このデッキに、音程維持の答え(decideDeckPreservesPitch)を当てます。
+ *
+ * 速さ(playbackRate)は当てません。呼ぶ側が、この後に当てます(v309 までと同じ順番:音程維持 → 速さ)。
+ * webkitPreservesPitch も一緒に書くのは、古いブラウザがこちらの名前しか知らないためです(知らない方は黙って無視されます)。
+ *
+ * @param {HTMLAudioElement} deck - 対象のデッキ
+ * @param {number}           rate - このデッキに当てる速さ
+ */
+function applyDeckPreservesPitch(deck,rate){
+
+    const preserve = decideDeckPreservesPitch(deck,rate);
+
+    deck.preservesPitch = preserve;
+    deck.webkitPreservesPitch = preserve;
+
+    /*
+    🐛 に1行:聞こえているデッキで「1.0倍の近くなので切った」「近くでなくなったので入れ直した」時だけ出します。
+    音量0の助走中は、近くでも数えません(聞こえないので。旗を下ろした時に改めて出る)。
+    */
+    const nearOne = !deckSilentPreRoll.has(deck) && isPitchFreeRate(rate);
+    const wasNearOne = deckPitchFreeNearOne.get(deck) === true;
+
+    if(nearOne !== wasNearOne){
+
+        deckPitchFreeNearOne.set(deck,nearOne);
+
+        const deckName = (deck === deckAudioA) ? "A" : "B";
+        const rateText = rate.toFixed(3) + "倍";
+
+        if(nearOne){
+            console.log("音程維持を切りました : デッキ" + deckName + " " + rateText +
+                        "(1.0倍の近く ±" + Math.round(PITCH_FREE_RATE_RANGE * 100) + "% なので、WSOLA の雑音を避けてリサンプラーで鳴らします)");
+        }
+        else{
+            console.log("音程維持を入れ直しました : デッキ" + deckName + " " + rateText + "(1.0倍の近くではなくなったため)");
+        }
+
+    }
 
 }
 
@@ -432,6 +582,10 @@ function releaseDeckUrl(deck){
           変更命令が飛ぶ  ← v173までの作り
        ④ 音を作る作業が間に合わず、波形の継ぎ目がずれる
           → **音程がヨレて聞こえる**
+
+   ⚠️ (v310 で訂正)④の「重さでヨレる」の見立ては外れていました。このヨレは 1.0倍の近くで WSOLA が出す
+      雑音と同じ音でした(竹弘の聴き比べ 2026-12-06。上の decideDeckPreservesPitch の説明)。
+      音量を1回だけ予約するこの作り(v174)は、命令が減って軽くなるので、そのまま使います。
 
    ------------------------------------------------------------
    【移植元は同じ壁にぶつかって、乗り越えていた】
@@ -1113,24 +1267,21 @@ function applyPitchToDeck(deck,targetBpm){
 
     /*
     preservesPitch は「速度を変えても音の高さは変えない」という指定です。
-    webkitPreservesPitch も一緒に書くのは、古いブラウザがこちらの名前
-    しか知らないためです(知らない方は黙って無視されます)。
 
     ⚠️ v176から、無条件に true にはしません。
 
     音量0で助走中のデッキだけは false(音程維持を切る)にします。
-    聞こえない音のためにWSOLAという重い計算を回し続けると、その負荷が
-    「音程のヨレ」になって**聞こえている方の曲**に出るためです。
-    詳しい理由は、このファイルの deckSilentPreRoll のコメントにあります。
+    聞こえない音のためにWSOLAという計算を回さないためです
+    (詳しい理由は、このファイルの deckSilentPreRoll のコメント。v310 で訂正した所も同じ場所)。
+
+    (v310)速さが 1.0倍の近く(±5%)の時も切ります(WSOLA の雑音を避ける)。
+    どちらも applyDeckPreservesPitch → decideDeckPreservesPitch の1か所で決めます。
 
     ここで名簿を見る形にしているのが要です。この関数は走行中に
-    テンポを変えるたびに呼ばれるので、**呼ばれるたびに名簿から
+    テンポを変えるたびに呼ばれるので、**呼ばれるたびに名簿と速さから
     答えを出し直せば、設定が勝手に元へ戻ることがありません。**
     */
-    const preserve = !deckSilentPreRoll.has(deck);
-
-    deck.preservesPitch = preserve;
-    deck.webkitPreservesPitch = preserve;
+    applyDeckPreservesPitch(deck,rate);
     deck.playbackRate = rate;
 
     return true;
