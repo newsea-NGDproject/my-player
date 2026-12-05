@@ -589,6 +589,8 @@ function applyTempo(rate,shouldSave,keepMyPitch){
     (竹弘の相談 2026-12-05「元ピッチ 76 の曲を 77 にするとノイズ」。理由は js/deck.js の decideDeckPreservesPitch)。
     答えは js/deck.js の applyDeckPreservesPitch の1か所で決めます(🕺 の applyPitchToDeck と同じ決め方)。
     ちょうど 1.0倍(速さを変えていない時)は今までどおり入れたままです。
+    (v311)竹弘「違和感ありあり です。戻してください。」で js/deck.js の PITCH_FREE_RATE_RANGE を 0 に戻したので、
+    今はどの速さでも音程維持を入れます(v309 までと同じ)。
     */
     applyDeckPreservesPitch(audioPlayer,safeRate);
     audioPlayer.playbackRate = safeRate;
