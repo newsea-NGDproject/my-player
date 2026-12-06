@@ -410,6 +410,7 @@ function isPitchFreeRate(rate){
 /**
  * (v310)このデッキで、音程維持(preservesPitch)を使うかを決めます。答えはここ1か所で決めます。
  *
+ *   新しい伸び縮みを使っている(v312)… 切る(リサンプラーで速さを変え、音の高さは部品で戻す。js/stretch.js)
  *   音量0で助走中(上の v176 の名簿)… 切る(聞こえない音の計算を減らす)
  *   速さが 1.0倍の近く(±5%)      … 切る(WSOLA の雑音を避ける。上の説明)
  *                                     ⚠️ (v311)範囲を 0 に戻したので、今はここには来ない
@@ -420,6 +421,15 @@ function isPitchFreeRate(rate){
  * @return {boolean} true = 音程維持を使う(WSOLA) / false = 切る(リサンプラー)
  */
 function decideDeckPreservesPitch(deck,rate){
+
+    /*
+    (v312)新しい伸び縮みの部品をつないだ後は、どの速さでも音程維持を切ります。
+    音の高さは部品が戻すので、Chrome の WSOLA(1.0倍の近くの雑音・遅くした時のにじみ)を使いません。
+    ⚠️ 音程維持を切ったのに部品が戻さないと、声の高さが変わります(v310 で竹弘が「声が変わった」音)。
+       部品に半音を伝えるのは、下の applyDeckPreservesPitch の最後(setDeckStretchRate)。
+    typeof で確かめるのは、js/stretch.js を読まない検証ページでも止まらないためです。
+    */
+    if(typeof isDeckStretchOn === "function" && isDeckStretchOn()){ return false; }
 
     if(deckSilentPreRoll.has(deck)){ return false; }
 
@@ -444,6 +454,16 @@ function applyDeckPreservesPitch(deck,rate){
 
     deck.preservesPitch = preserve;
     deck.webkitPreservesPitch = preserve;
+
+    /*
+    (v312)新しい伸び縮みを使っている時は、部品に「この速さなので −12 × log2(速さ) 半音 戻して」と伝えます
+    (js/stretch.js の setDeckStretchRate。使っていない時は何もしない)。
+    速さを当てる所は全部この関数を通る(v311 でまとめた)ので、ここ1か所で伝えれば漏れません。
+    ⚠️ 例外は接続・同期モードの「追いかけ補正」(js/connect.js の startDeckChase)。あちらは playbackRate を
+       直に少し変えますが、音量0の助走中だけなので、部品の音の高さが少しずれても聞こえません
+       (部品はデッキの音量つまみの後ろなので、音量0の音しか入ってこない)。
+    */
+    if(typeof setDeckStretchRate === "function"){ setDeckStretchRate(deck,rate); }
 
     /*
     🐛 に1行:聞こえているデッキで「1.0倍の近くなので切った」「近くでなくなったので入れ直した」時だけ出します。
@@ -639,6 +659,17 @@ function releaseDeckUrl(deck){
 
    「全体の音量つまみ」(deckMasterGain)は v239 で足しました。曲とカチッを
    まとめて上げ下げするためです(下の 3-4。いまの使い道もそこに書いてあります)。
+
+   (v312)デッキの音量つまみと全体の音量つまみの間に、新しい伸び縮みの部品
+   (Signalsmith Stretch)が1つずつ入ります(js/stretch.js。用意できた後につなぎ直す):
+
+       deckAudioA ──> MediaElementSource ──> GainNode ──>【部品A】──┐
+                                                                     ├─> 全体の音量つまみ ──> スピーカー
+       deckAudioB ──> MediaElementSource ──> GainNode ──>【部品B】──┘
+
+   ⚠️ 部品を通った音は 0.15秒遅れて出ます。デッキの音量つまみは部品の手前なので、クロスフェードの
+      音量の予約は <audio> の時刻のまま効きます。全体の音量つまみは部品の後ろなので、曲に合わせて
+      上げ下げする時は遅れを足すこと(js/sync.js の raiseSyncResume。下の setDeckMasterVolume の delaySec)。
    ⚠️ 同期モードのピッ・カチッ・出口を休ませない信号(js/sync.js)は、
       このつまみを通さず、スピーカーへ直接つないだままです。
 
@@ -719,6 +750,14 @@ function ensureDeckAudioGraph(){
         });
 
         console.log("デッキの音量回路を作りました");
+
+        /*
+        (v312)新しい伸び縮み(Signalsmith Stretch)の用意を始めます(js/stretch.js)。
+        用意は裏で進み、できたら「音量つまみ → 部品 → 全体の音量つまみ」につなぎ直します
+        (上の【回路のかたち】の、音量つまみと全体の音量つまみの間に1つずつ入る)。
+        typeof で確かめるのは、js/stretch.js を読まない検証ページでも止まらないためです。
+        */
+        if(typeof startDeckStretch === "function"){ startDeckStretch(); }
 
     }
     catch(error){
@@ -883,6 +922,8 @@ function resumeDeckAudio(){
    ------------------------------------------------------------ */
 
 // 止めてから出口を休ませるまでの待ち(秒)。理由は上の【なぜ0.5秒…】
+// ⚠️ (v312)新しい伸び縮みの部品の遅れ(0.15秒。js/stretch.js)より長くしておくこと。部品の中に残った
+//    止める前の音が出切ってから休ませないと、次に起こした時に、その古い音が一瞬鳴る
 const DECK_AUDIO_SLEEP_DELAY_SEC = 0.5;
 
 // 休ませる予約(setTimeout の番号)。null = 予約なし
@@ -1181,23 +1222,37 @@ function getDeckOutput(){
 /**
  * 全体の音量を変えます(v239)。DECK_MASTER_FADE_SEC 秒かけて変えます。
  *
- * @param {number} volume - 0(消す)〜1(いつもの大きさ)
+ * (v312)delaySec を渡すと、その秒数だけ後から変え始めます(今の音量のまま待つ)。
+ * 全体の音量つまみは新しい伸び縮みの部品の後ろにあるので、曲に合わせて上げる時は、部品の遅れ
+ * (getDeckStretchLatencySec)を渡します(js/sync.js の raiseSyncResume。上の【回路のかたち】の v312)。
+ * 渡さなければ 0(今すぐ。v311 までと同じ)。
+ *
+ * @param {number} volume     - 0(消す)〜1(いつもの大きさ)
+ * @param {number} [delaySec] - 何秒後から変え始めるか(省略すると 0)
  */
-function setDeckMasterVolume(volume){
+function setDeckMasterVolume(volume,delaySec){
 
     if(!deckMasterGain || !deckAudioCtx){ return; }
 
     const gainParam = deckMasterGain.gain;
     const now = deckAudioCtx.currentTime;
 
+    // 渡されなかった・おかしな値の時は 0(今すぐ)。isFinite は「ふつうの数か」を確かめる命令です
+    const waitSec = (isFinite(delaySec) && delaySec > 0) ? delaySec : 0;
+
     /*
     予約してある変化を取り消し、今の値から始めて、まっすぐ目当ての値へ
     近づけます(linearRampToValueAtTime)。途中で何度押されても、その時の
     値から滑らかに向きを変えます。
+    (v312)待つ時は、待ち終わる時刻にも今の値を置いてから、そこから変え始めます
+    (置かないと、今から待ち終わりまでの間もゆっくり変わってしまうため)。
     */
     gainParam.cancelScheduledValues(now);
     gainParam.setValueAtTime(gainParam.value,now);
-    gainParam.linearRampToValueAtTime(volume,now + DECK_MASTER_FADE_SEC);
+
+    if(waitSec > 0){ gainParam.setValueAtTime(gainParam.value,now + waitSec); }
+
+    gainParam.linearRampToValueAtTime(volume,now + waitSec + DECK_MASTER_FADE_SEC);
 
 }
 

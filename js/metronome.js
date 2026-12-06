@@ -904,9 +904,18 @@ function scheduleMetronomeBeats(){
         曲内秒を、AudioContextの時刻(実秒)に直します。
 
             今から何秒後か = (拍の位置 − 今の位置) ÷ 再生速度
-            鳴らす時刻     = 今の時刻 + 上の秒数
+            鳴らす時刻     = 今の時刻 + 上の秒数 + 新しい伸び縮みの遅れ
+
+        (v312)曲の音は新しい伸び縮みの部品(js/stretch.js)を通るので、0.15秒遅れて耳に届きます。
+        カチッは部品を通らない(全体の音量つまみへ直につながる)ので、同じだけ後ろで鳴らします。
+        部品を使っていない時は 0(v311 までと同じ式)。
+        🎬 の無音の間の刻み(下の scheduleMetronomeFreeRun)は、ここで予約した最後のカチッから
+        数えるので、自動で同じだけずれます(直す所は、この1行だけ)。
+        typeof で確かめるのは、js/stretch.js を読まない検証ページでも止まらないためです。
         */
-        const atCtxSec = nowCtxSec + (beatSongSec - nowSongSec) / rate;
+        const stretchLatencySec = (typeof getDeckStretchLatencySec === "function") ? getDeckStretchLatencySec() : 0;
+
+        const atCtxSec = nowCtxSec + (beatSongSec - nowSongSec) / rate + stretchLatencySec;
 
         scheduleMetronomeClick(atCtxSec);
 

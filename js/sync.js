@@ -5110,6 +5110,24 @@ function handleSyncTimeButton(button){
 }
 
 /**
+ * (v312)新しい伸び縮み(js/stretch.js)の部品の遅れを、ミリ秒で返します。使っていない時は 0。
+ *
+ * 曲の音は部品を通って 0.15秒遅れて耳に届くので、同期モードは「Bluetooth の遅れ(② で測った値)+ この遅れ」
+ * だけ早く鳴らし始めます(遠い人ほど早く家を出る、の考え方に、部品の分を足すだけ)。
+ * 使う所:scheduleSyncStart(スタート)・scheduleSyncResumeFire(再開)・raiseSyncResume(再開の音出し)。
+ * ⚠️ ② の拍合わせのピッは部品を通らないので、② で測った Bluetooth の遅れには、部品の分は入っていません。
+ *    だから足し算で合います(足さないと、みんなより0.15秒遅れて聞こえる)。
+ * typeof で確かめるのは、js/stretch.js を読まない検証ページでも止まらないためです。
+ *
+ * @return {number} ミリ秒
+ */
+function getSyncStretchLatencyMs(){
+
+    return (typeof getDeckStretchLatencySec === "function") ? getDeckStretchLatencySec() * 1000 : 0;
+
+}
+
+/**
  * 開始時刻に曲がスタートするよう、準備と予約をします。
  *
  * ⚠️ **ボタンを押した瞬間(人の操作の中)に呼ぶのが要です。**
@@ -5276,7 +5294,10 @@ async function scheduleSyncStart(targetWallMs){
     const gridPerfMs = syncAnchorPerfMs + stepCount * beatMs;
 
     // 送り出す時刻 = みんなの拍 − 自分の遅延(遠い人ほど早く家を出る)
-    const sendPerfMs = gridPerfMs - syncState.latencyMs;
+    // (v312)自分の遅延 = Bluetooth の遅れ + 新しい伸び縮みの遅れ(getSyncStretchLatencyMs の説明)
+    const stretchLatencyMs = getSyncStretchLatencyMs();
+
+    const sendPerfMs = gridPerfMs - syncState.latencyMs - stretchLatencyMs;
 
     // 頭から鳴らす時は、無音のぶんだけ後ろで曲の頭が来ます
     const wPerfMs = sendPerfMs + plan.silenceMs;
@@ -5311,7 +5332,8 @@ async function scheduleSyncStart(targetWallMs){
 
     console.log(
         "同期モード ③ スタートを予約しました : 開始 " + formatSyncClock(targetWallMs),
-        "/ 遅延 " + syncState.latencyMs + "ms ぶん早く送り出す",
+        "/ 遅延 " + syncState.latencyMs + "ms" +
+        (stretchLatencyMs > 0 ? " + 伸び縮み " + Math.round(stretchLatencyMs) + "ms" : "") + " ぶん早く送り出す",
         "/ " + plan.text,
         (plan.silenceMs > 0 ? "/ 頭の前の無音 " + plan.silenceMs.toFixed(0) + "ms" : ""),
         "/ ピッチ " + syncState.pitch,
@@ -7693,7 +7715,8 @@ function scheduleSyncResumeFire(resume){
 
     const beatMs = 60000 / syncState.pitch;
 
-    const latencyMs = syncState.latencyMs || 0;
+    // (v312)Bluetooth の遅れ + 新しい伸び縮みの遅れ(スタートの scheduleSyncStart と同じ。getSyncStretchLatencyMs の説明)
+    const latencyMs = (syncState.latencyMs || 0) + getSyncStretchLatencyMs();
 
     const earliestMs = performance.now() + lagMs + SYNC_RESUME_MIN_LEAD_MS;
 
@@ -7932,7 +7955,12 @@ function raiseSyncResume(resume,errMs){
 
         setDeckVolume(deck,1);
 
-        setDeckMasterVolume(1);
+        /*
+        (v312)全体の音量つまみは、新しい伸び縮みの部品の後ろにあります(js/deck.js の【回路のかたち】)。
+        部品の中には0.15秒前の音 = 頭出しする前の位置の音が残っているので、今すぐ上げるとそれが一瞬聞こえます。
+        部品の遅れの分だけ待ってから上げます(使っていない時は 0 = 今すぐ。v311 までと同じ)。
+        */
+        setDeckMasterVolume(1,getSyncStretchLatencyMs() / 1000);
 
     }
     else{

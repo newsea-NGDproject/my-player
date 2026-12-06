@@ -346,6 +346,17 @@ async function playTrack(trackId){
         */
         try{
 
+            /*
+            (v312)最初の1回だけ、新しい伸び縮み(js/stretch.js)の部品の用意を待ってから鳴らします
+            (XPERIA で約0.13秒。用意できている・使わない・使えない時は、待たずにすぐ進む)。
+            待たずに鳴らし始めると、部品がつながるのが「この曲が止まった時」になり、最初の曲だけ
+            今までの鳴らし方(Chrome の音程維持)になるためです。竹弘 OK(2026-12-06)「最初の1回だけ、鳴り出しを少し待たせてよい」。
+            ⚠️ 上の権限の確認・ファイルの読み込みを待っている間に、ふつうは用意が終わっています。
+            ⚠️ 待った後の play() も鳴らせます(ブラウザは、一度でも画面に触れたページの play() を受け付ける)。
+            typeof で確かめるのは、js/stretch.js を読まない検証ページでも止まらないためです。
+            */
+            if(typeof waitDeckStretchReady === "function"){ await waitDeckStretchReady(); }
+
             // 【開発用調査ログ】
             logDebugEvent("audioPlayer.play()呼び出し前 :" + track.file_name);
             await audioPlayer.play();
