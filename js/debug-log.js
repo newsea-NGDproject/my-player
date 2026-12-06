@@ -514,6 +514,9 @@ function describeDebugAudioOutput(){
         text += " / つまずき 合計 " + stats.events + "回(" + Math.round(stats.durationSec * 1000) + "ms)";
     }
 
+    // (v316)音の出口の止まり・進みすぎの合計(ページを開いてから。見張りの節の describeDebugOutputTotals)
+    text += " / " + describeDebugOutputTotals();
+
     // (v314)音の出口のゆとり(🐛 のスイッチ)と、Chrome が実際に用意している量
     text += " / " + describeDebugOutputRoom();
 
@@ -544,7 +547,7 @@ function describeDebugOutputRoom(){
 
 
 // ==========================================================
-// 【開発用調査ログ】(v314)音の時計の1秒ごとの見張り
+// 【開発用調査ログ】(v314・v316)音の出口の止まりの見張り
 // ==========================================================
 /*
 v313 のログで分かったこと(2026-12-06):
@@ -553,59 +556,231 @@ v313 のログで分かったこと(2026-12-06):
   ② 音全体が約0.5秒止まった形跡が2回(S26 13:37・XPERIA 13:53)。竹弘も先週から「たまに一瞬音が止まる」
      (イヤホンの時。v312 の部品より前から)。10秒おきの心拍では、いつ止まったかが10秒の幅でしか分からない
 
-そこで1秒おきに、音の時計(AudioContext.currentTime)が指の時計(performance.now)と同じだけ進んだかを比べ、
-DEBUG_CLOCK_JUMP_SEC より食い違った時だけ1行出します。止まった(遅れた)のか、進みすぎたのかも書きます。
-あわせて、音の出口の状態が変わった時(statechange)・音の出口のエラー(error)・音の出力機器が変わった時
-(devicechange。イヤホンをつないだ・外れた)も1行出します。止まった瞬間の前後に何があったかを見るためです。
+v314 は1秒おきに、音の時計(AudioContext.currentTime)と指の時計(performance.now)の進み方を比べていました。
+ただ音の時計は、Chrome が音を束で用意するたびに飛び飛びに進む(ゆとり 大きめなら 0.1秒ずつ)ので、0.2秒より
+大きい食い違いしか拾えず、XPERIA の約0.1秒の「ジジジ」(v315 の実機。スピーカーでも・部品なしでも出る)はログに出ませんでした。
 
-    ⚠️ 音の時計が止まりました : 指の時計 1.00秒の間に 音の時計 0.48秒(−520ms)/ 画面 visible / 聞こえている曲 1(…)/ ゆとり ふつう(…)
+(v316)竹弘の GO(2026-12-06「その作りでv316お願いします」)で、比べ方を替えました:
+  AudioContext.getOutputTimestamp() は「いま耳(出口)に出ている音は、音の時計で何秒目か(contextTime)」と
+  「それが出ているのは指の時計で何ms か(performanceTime)」の組を返します。音が途切れずに出ている間は、
+      ずれ = contextTime − performanceTime ÷ 1000
+  がほとんど変わりません(数ms)。音の出口が止まると、止まった分だけ ずれ が小さくなり(止まり)、
+  Chrome が遅れを取り戻そうとして音を捨てると大きくなります(進みすぎ)。1秒おきに ずれ を見て、
+  DEBUG_OUTPUT_JUMP_SEC(0.05秒)より動いた時だけ1行出します。
+
+  ⚠️ 音の出口と指の時計は、別々の水晶で動いているので、1時間で 0.1秒くらいまで少しずつずれていくことがあります。
+     そのため比べる基準は固定にせず、小さな動きには少しずつ付いていきます(DEBUG_OUTPUT_FOLLOW)。
+     止まりが1秒の見張りの境目をまたいで2つに分かれても、基準がすぐには動かないので、合わせた大きさで拾えます。
+  ⚠️ ログを増やさない(竹弘「他の試験がしにくくなるのが怖いです」):1行出したら、次の1分(DEBUG_OUTPUT_LINE_GAP_MS)は
+     数えるだけにして、1分たったら「この1分のまとめ」を1行。乱れが続いても1分に1行まで。合計は心拍の行の後ろに足す(行は増えない)。
+  ⚠️ 音の出口を休ませている間(竹弘が止めた時など。state が "running" でない)は見ません。起こした直後の2回
+     (DEBUG_OUTPUT_SETTLE_POLLS)も、出口が落ち着くまで基準を取るだけにします(起こした時の揺れを、止まりと間違えないため)。
+  ⚠️ スマホが深く眠って指の時計だけが止まる端末では「進みすぎ」と出ることがあります(「Chrome・Android の決まり」8)。
+
+あわせて、音の出口の状態が変わった時(statechange)・音の出口のエラー(error)・音の出力機器が変わった時
+(devicechange。イヤホンをつないだ・外れた)も1行出します(v314)。止まった瞬間の前後に何があったかを見るためです。
+
+    ⚠️ 音の出口が止まりました : 約 120ms / 画面 visible / 聞こえている曲 1(…)/ ゆとり 大きめ(…)
+    ⚠️ 音の出口の止まり(この1分のまとめ): ほかに 止まり 3回(計 280ms)・進みすぎ 0回 / 画面 hidden
 
 ⚠️ 記録するだけで、再生には何も影響しません。原因が分かったら、この節ごと消してよい
    (CLAUDE.md の「本番リリース前に削除するもの」に登録済み。このファイルごと消す時も一緒に消える)。
 */
 
-/*
-何秒食い違ったら書くか。音の時計は、Chrome が音を束で用意するたびに飛び飛びに進む
-(ゆとり 大きめなら 0.1秒くらいずつ)ので、それより十分大きくしておく。0.5秒止まる件は必ず引っかかる。
-⚠️ ①の進みすぎ(10秒で 0.4〜0.9秒 = 1秒あたり 0.04〜0.09秒)は、均等に進みすぎると1秒の見張りには
-   引っかからない。そちらは心拍の「音の時計 ◯秒(指の時計 10.00秒)」で見る。
-*/
-const DEBUG_CLOCK_JUMP_SEC = 0.2;
+// 何秒動いたら書くか(v316)。ずれ の揺れは数ms なので、0.05秒あれば「本当に止まった」と言える
+const DEBUG_OUTPUT_JUMP_SEC = 0.05;
 
-// 前の1秒の時点の、音の時計・指の時計・音の出口の状態
-let debugSecondClock = null;
+// 小さな動きに付いていく割合(1回の見張りで、食い違いの1割だけ基準を寄せる)。v316
+const DEBUG_OUTPUT_FOLLOW = 0.1;
+
+// 1行出したら、次に1行出すまで最低これだけあける(1分)。v316
+const DEBUG_OUTPUT_LINE_GAP_MS = 60000;
+
+// 音の出口を起こした直後、基準を取るだけにする見張りの回数。v316
+const DEBUG_OUTPUT_SETTLE_POLLS = 2;
+
+// 比べる基準の ずれ(秒)。null = まだ無い(音の出口が止まっていた・作ったばかり)。v316
+let debugOutputBaseSec = null;
+
+// あと何回、基準を取るだけにするか。v316
+let debugOutputSettleLeft = DEBUG_OUTPUT_SETTLE_POLLS;
+
+// ページを開いてからの合計(心拍の行に出す)と、まだ書いていない分(1分のまとめに出す)。v316
+const debugOutputTotals  = { stallCount: 0, stallMs: 0, fastCount: 0, fastMs: 0 };
+let   debugOutputPending = { stallCount: 0, stallMs: 0, fastCount: 0, fastMs: 0 };
+
+// 最後に1行出した時刻(指の時計 ms)。null = まだ出していない。v316
+let debugOutputLastLineMs = null;
+
+// 「この Chrome では見張れません」を1回だけ出すための印。v316
+let debugOutputTimestampMissingLogged = false;
 
 // statechange・error の耳を付けた AudioContext(同じ物に2回付けないため)
 let debugWatchedAudioCtx = null;
 
 /**
- * 1秒の間に、音の時計が指の時計と食い違ったかを調べます(v314)。
+ * いま耳(出口)に出ている音の ずれ(秒)を読みます(v316)。
  *
- * 音の出口が止まっている時(竹弘が止めて休ませた時など。state が "running" でない)と、
- * 見張りそのものが遅れた時(画面を消した直後・スマホが眠った時。指の時計で 0.5秒未満か 3秒より長い)は比べません。
+ * getOutputTimestamp は Chrome 57 から。まだ音が出始めていない時は performanceTime が 0 なので読めない扱い。
  *
- * @param  {{ctxSec:number,perfMs:number,state:string}|null} last - 前の1秒の時点
- * @param  {{ctxSec:number,perfMs:number,state:string}}      now  - いま
- * @return {string} 食い違った時は「止まりました : …」か「進みすぎました : …」、ふつうは ""
+ * @return {number|null} ずれ = contextTime − performanceTime ÷ 1000。読めない時は null
  */
-function findDebugClockJump(last,now){
+function readDebugOutputOffsetSec(){
 
-    if(!last){ return ""; }
+    if(typeof deckAudioCtx.getOutputTimestamp !== "function"){
 
-    if(last.state !== "running" || now.state !== "running"){ return ""; }
+        if(!debugOutputTimestampMissingLogged){
+            debugOutputTimestampMissingLogged = true;
+            logDebugEvent("音の出口の止まりの見張り : この Chrome では見張れません(AudioContext.getOutputTimestamp が無い)");
+        }
 
-    const realSec = (now.perfMs - last.perfMs) / 1000;
+        return null;
 
-    if(realSec < 0.5 || realSec > 3){ return ""; }
+    }
 
-    const ctxSec = now.ctxSec - last.ctxSec;
-    const gapSec = ctxSec - realSec;
+    const stamp = deckAudioCtx.getOutputTimestamp();
 
-    if(Math.abs(gapSec) < DEBUG_CLOCK_JUMP_SEC){ return ""; }
+    if(!stamp || !(stamp.performanceTime > 0)){ return null; }
 
-    return (gapSec < 0 ? "止まりました" : "進みすぎました") +
-           " : 指の時計 " + realSec.toFixed(2) + "秒の間に 音の時計 " + ctxSec.toFixed(2) + "秒" +
-           "(" + (gapSec > 0 ? "+" : "−") + Math.round(Math.abs(gapSec) * 1000) + "ms)";
+    return stamp.contextTime - stamp.performanceTime / 1000;
+
+}
+
+/**
+ * 基準と比べて、止まった・進みすぎたかを調べます(v316)。
+ *
+ * 小さな動きなら基準を少しだけ寄せ、DEBUG_OUTPUT_JUMP_SEC より動いていたら、その大きさを返して基準を取り直します。
+ * 外のものを読まない(引数だけで決まる)ので、試験ページから作り物の数で確かめられます。
+ *
+ * @param  {number|null} baseSec   - 基準の ずれ(秒)。null なら、いまの値を基準にするだけ
+ * @param  {number}      offsetSec - いまの ずれ(秒)
+ * @return {{jumpSec:number, nextBaseSec:number}} jumpSec が 0 でなければ、マイナス = 止まり・プラス = 進みすぎ
+ */
+function findDebugOutputJump(baseSec,offsetSec){
+
+    if(baseSec === null){ return { jumpSec: 0, nextBaseSec: offsetSec }; }
+
+    const diffSec = offsetSec - baseSec;
+
+    if(Math.abs(diffSec) < DEBUG_OUTPUT_JUMP_SEC){
+        return { jumpSec: 0, nextBaseSec: baseSec + diffSec * DEBUG_OUTPUT_FOLLOW };
+    }
+
+    return { jumpSec: diffSec, nextBaseSec: offsetSec };
+
+}
+
+/**
+ * 止まり・進みすぎを1つ数え、書いてよければ1行出します(v316)。
+ *
+ * 前に1行出してから1分たっていなければ、まとめ用に数えるだけにします。
+ *
+ * @param {number} jumpSec - マイナス = 止まり・プラス = 進みすぎ(秒)
+ * @param {number} nowMs   - いまの指の時計(ms)
+ */
+function recordDebugOutputJump(jumpSec,nowMs){
+
+    const ms = Math.round(Math.abs(jumpSec) * 1000);
+    const isStall = jumpSec < 0;
+
+    if(isStall){ debugOutputTotals.stallCount++; debugOutputTotals.stallMs += ms; }
+    else{ debugOutputTotals.fastCount++; debugOutputTotals.fastMs += ms; }
+
+    if(debugOutputLastLineMs === null || nowMs - debugOutputLastLineMs >= DEBUG_OUTPUT_LINE_GAP_MS){
+
+        debugOutputLastLineMs = nowMs;
+
+        logDebugEvent(
+            "⚠️ 音の出口が" + (isStall ? "止まりました" : "進みすぎました") + " : 約 " + ms + "ms" +
+            " / 画面 " + document.visibilityState +
+            " / " + describeDebugAudibleDecks() +
+            " / " + describeDebugOutputRoom()
+        );
+
+        return;
+
+    }
+
+    if(isStall){ debugOutputPending.stallCount++; debugOutputPending.stallMs += ms; }
+    else{ debugOutputPending.fastCount++; debugOutputPending.fastMs += ms; }
+
+}
+
+/**
+ * 数えるだけにしていた分を、1分たったら「この1分のまとめ」として1行出します(v316)。
+ *
+ * @param {number} nowMs - いまの指の時計(ms)
+ */
+function flushDebugOutputPending(nowMs){
+
+    const pending = debugOutputPending;
+
+    if(pending.stallCount + pending.fastCount === 0){ return; }
+
+    if(debugOutputLastLineMs !== null && nowMs - debugOutputLastLineMs < DEBUG_OUTPUT_LINE_GAP_MS){ return; }
+
+    debugOutputLastLineMs = nowMs;
+    debugOutputPending = { stallCount: 0, stallMs: 0, fastCount: 0, fastMs: 0 };
+
+    logDebugEvent(
+        "⚠️ 音の出口の止まり(この1分のまとめ): ほかに 止まり " + pending.stallCount + "回(計 " + pending.stallMs + "ms)" +
+        "・進みすぎ " + pending.fastCount + "回(計 " + pending.fastMs + "ms)" +
+        " / 画面 " + document.visibilityState
+    );
+
+}
+
+/**
+ * 1秒おきの見張りの中で、音の出口の止まりを見ます(v316)。
+ */
+function watchDebugOutputClock(){
+
+    const nowMs = performance.now();
+
+    if(deckAudioCtx.state !== "running"){
+
+        // 休ませている間は見ない。起こした後は、落ち着くまで基準を取るだけにする
+        debugOutputBaseSec = null;
+        debugOutputSettleLeft = DEBUG_OUTPUT_SETTLE_POLLS;
+
+    }else{
+
+        const offsetSec = readDebugOutputOffsetSec();
+
+        if(offsetSec !== null){
+
+            if(debugOutputSettleLeft > 0){
+
+                debugOutputSettleLeft--;
+                debugOutputBaseSec = offsetSec;
+
+            }else{
+
+                const result = findDebugOutputJump(debugOutputBaseSec,offsetSec);
+
+                debugOutputBaseSec = result.nextBaseSec;
+
+                if(result.jumpSec !== 0){ recordDebugOutputJump(result.jumpSec,nowMs); }
+
+            }
+
+        }
+
+    }
+
+    flushDebugOutputPending(nowMs);
+
+}
+
+/**
+ * 心拍の行の後ろに足す、止まり・進みすぎの合計(v316)。
+ *
+ * @return {string} 例「出口の止まり 2回(160ms)・進みすぎ 0回(0ms)」
+ */
+function describeDebugOutputTotals(){
+
+    return "出口の止まり " + debugOutputTotals.stallCount + "回(" + debugOutputTotals.stallMs + "ms)" +
+           "・進みすぎ " + debugOutputTotals.fastCount + "回(" + debugOutputTotals.fastMs + "ms)";
 
 }
 
@@ -654,24 +829,12 @@ setInterval(function(){
     if(typeof deckAudioCtx === "undefined" || !deckAudioCtx){ return; }
 
     /*
-    (v314)音の時計の1秒ごとの見張り(上の節)。つまずきの数より先に見ます
-    (つまずきの数が読めない Chrome でも、こちらは動くように)。
+    (v314)音の出口の状態の変化・エラーの耳。(v316)音の出口の止まりの見張り(上の節)。
+    つまずきの数より先に見ます(つまずきの数が読めない Chrome でも、こちらは動くように)。
+    v314 の「音の時計が止まりました」(1秒の進み方の比べ方。0.2秒より大きい時だけ)は、v316 でこちらに置き換えた。
     */
     watchDebugAudioContext();
-
-    const nowClock = { ctxSec: deckAudioCtx.currentTime, perfMs: performance.now(), state: deckAudioCtx.state };
-    const clockJump = findDebugClockJump(debugSecondClock,nowClock);
-
-    debugSecondClock = nowClock;
-
-    if(clockJump){
-        logDebugEvent(
-            "⚠️ 音の時計が" + clockJump +
-            " / 画面 " + document.visibilityState +
-            " / " + describeDebugAudibleDecks() +
-            " / " + describeDebugOutputRoom()
-        );
-    }
+    watchDebugOutputClock();
 
     const stats = readDebugPlaybackStats();
 
