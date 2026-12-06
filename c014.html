@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v316)
+        ノリRun (v317)
         メインメニュー
 
     </title>
@@ -10719,7 +10719,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     速い曲は「2拍に1歩」のように足を着く拍を変えて、どの曲でもマイピッチで走れるようにします。
     見出し・本文・閉じるボタン・選択肢のクラスは「🎚️ 曲の繋ぎ方」「🏃 ノリノリアシスト」と共有しています。
 
-    ⚠️ data-beat-multiplier の "near" / "smooth"(v282 で "off" を外した)は、js/beat-multiplier.js の
+    ⚠️ data-beat-multiplier の "near" / "off"(v317。v282〜v316 は "near" / "smooth")は、js/beat-multiplier.js の
        BEAT_MULTIPLIER_MODE_… と同じ値で、そのまま DB に保存されます(文字を変えない)。
     (v276)段2 で鳴り方に効くようにしたので、v275 の「(開発中)いまは 🐛 に出すだけ」の一文は消した。
     ×½・×¼(速い曲を2拍・4拍に1歩)は段3 までは今までどおりの鳴り方なので、その一文を代わりに置いた。
@@ -10730,6 +10730,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     (v282)OFF のボタン(data-beat-multiplier="off")を外した(竹弘 2026-11-23「まずOFFは削除とします」。遅い曲は
     ×2 以上でないとマイピッチ 100〜250 で走れないため)。保存してある "off" は loadBeatMultiplierSetting が "near" に読み替える。
     あわせて「なるべく1倍の近く」の幅を 0.8〜1.6倍 → 0.7〜1.4倍 にした(竹弘「1.6倍だとちょっと曲が早すぎる」)。
+    (v317)「なるべくなめらかに」を外し、OFF を戻した(下のボタンのコメント)。
 -->
 <div id="beat-multiplier-panel" style="display:none;">
 
@@ -10753,18 +10754,16 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             <span class="connect-note">曲を 0.7〜1.4倍で鳴らします。原曲の速さに近く、音がいちばん崩れにくい</span>
         </button>
 
-        <button type="button" class="connect-choice" data-beat-multiplier="smooth">
-            なるべくなめらかに
-            <span class="connect-note"><span class="text-chunk">マイピッチを</span><span class="text-chunk">少し動かしても、</span><span class="text-chunk">曲の速さが</span><span class="text-chunk">急に半分や倍に</span><span class="text-chunk">なりません。</span><br><span class="text-chunk">遅いマイピッチでは、</span><span class="text-chunk">曲がゆっくりめに</span><span class="text-chunk">なることがあります</span></span>
-        </button>
-
         <!--
-            (v295)② の作り直しの段1:「今の一覧(74曲)・マイピッチ 170 なら、マイピッチ 172〜179 の間で選べます(170 → 172 へ動きます)」。
-            作り直した ② で選べるマイピッチの範囲(竹弘と決めた案C)を、表示だけしています。鳴り方はまだ v281 の ② のまま。
-            文字は js/beat-multiplier.js の refreshSmoothPitchWindowNote が、意味の塊(.text-chunk)ごとに書きます。
-            ボタンの外に置いたのは、押せる所に見えないようにするため。段2(⑭ プレイリストの後)で、② の説明文と一緒に書き直す。
+            (v317)OFF を戻した(竹弘 2026-12-06「offも比較で復活可能でしょうか。安全装置のグレーありがいいです」)。
+            名前は「OFF」だけ(竹弘「OFFは(比べる用)の記載は不要です。その後のボタンの意味は残して欲しいです」)。
+            説明文は v281 までと同じ中身を、意味の塊(.text-chunk)で折り返すようにした。
+            v281〜v316 はここに「なるべくなめらかに」("smooth")と、その下に選べるマイピッチの範囲の1行(v295)があった。竹弘「②は不要で」で外した。
         -->
-        <p class="connect-note" id="beat-multiplier-smooth-range"></p>
+        <button type="button" class="connect-choice" data-beat-multiplier="off">
+            OFF
+            <span class="connect-note"><span class="text-chunk">速さだけで合わせます。</span><span class="text-chunk">0.5〜2.0倍で止まるので、</span><span class="text-chunk">遅い曲・速い曲は</span><span class="text-chunk">走るテンポが</span><span class="text-chunk">合わないことがあります</span></span>
+        </button>
 
         <p class="connect-note">
             ※ 遅い曲は「1拍に2歩」、速い曲は<br>
@@ -10772,7 +10771,11 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             　 変えます。曲の拍に足が乗ったままなので、<br>
             　 ノリは崩れません。<br>
             <br>
-            ※ 切り替えは、次の曲から効きます。
+            ※ 切り替えは、すぐ効きます。<br>
+            　 曲を繋いでいる間と、同期モードの間は、<br>
+            　 終わってから効きます。
+            <!-- (v317)v316 までは「※ 切り替えは、次の曲から効きます。」(竹弘の質問 2026-12-06 で、すぐ効く形にした。
+                 js/beat-multiplier.js の applyBeatMultiplierModeNow) -->
         </p>
 
     </div>
