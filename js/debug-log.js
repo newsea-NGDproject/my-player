@@ -280,6 +280,13 @@ function getDebugPitchState(deck){
     const preserve = (deck.preservesPitch !== false)
                   && (deck.webkitPreservesPitch !== false);
 
+    /*
+    (v313)新しい伸び縮み(v312。js/stretch.js)を使っている時は、どのデッキも音程維持を切り、
+    音の高さは部品が戻しています。その時は「切」ではなく「部品」と出します
+    (上の「主役が切なら甲高い」の心配は、部品を使っている間は当てはまらないため)。
+    */
+    if(!preserve && typeof isDeckStretchOn === "function" && isDeckStretchOn()){ return "部品"; }
+
     return preserve ? "入" : "切";
 
 }
@@ -374,7 +381,184 @@ setInterval(function(){
         (止めている間に、聞こえない曲が本当に進んでいるか・音の出口が起きているかを
         見るため)。js/keep-awake.js が無い時は何も足しません。
         */
-        (typeof describeKeepAwakeForLog === "function" ? " / " + describeKeepAwakeForLog() : "")
+        (typeof describeKeepAwakeForLog === "function" ? " / " + describeKeepAwakeForLog() : "") +
+        /*
+        (v313)音の出口の様子(下の「音の出口のつまずき」の節)。音量回路がまだ無い時は何も足しません。
+        */
+        describeDebugAudioOutput()
     );
 
 },10000);
+
+
+// ==========================================================
+// 【開発用調査ログ】(v313)音の出口のつまずき
+// ==========================================================
+/*
+竹弘の実機報告(2026-12-06。v312):XPERIA で画面を消している時だけ、曲を繋ぐと
+「後続曲が止まったり、再生されたり、再生スピードも変になります。その時メトロノームも拍を刻まないで
+乱れます。接続が終わると元に戻ります」(先行曲もたまに乱れる)。S20・S26 では起きない。
+
+【のりの見立て】
+新しい伸び縮みの部品(Signalsmith Stretch)は、入力が無音の間はほとんど計算しません
+(sandbox/stretch/test-silence-load.html で測った:音量0の音なら、聞こえる音の約1/20)。
+
+    助走の間      後続曲は音量0 → 計算は1曲ぶん
+    重ねている間  2曲とも聞こえる → 計算は2曲ぶん   ← ここだけ乱れる
+    重ね終えた後  先行曲は音量0で最後まで鳴る → 1曲ぶん
+
+部品は Web Audio の音を作る係(1本の糸 = スマホの芯1つ)の上で動きます。2曲ぶんの計算が、
+画面を消して遅くなった XPERIA の芯1つに収まらず、音の出口へ音を渡すのが間に合わない
+(つまずく)と見ています。Web Audio の音はすべてこの係が作るので、つまずくと曲もカチッも
+一緒に乱れます(竹弘の「メトロノームも乱れる」と合う)。
+v311 までの Chrome の音程維持は、<audio> ごとの別の係で計算していたので、この形にならなかった。
+
+【何を記録するか】
+Chrome 156 からの AudioContext.playbackStats(音の出口が音を受け取れなかった回数と長さ)を
+1秒おきに見て、増えた時だけ1行出します。その時に聞こえている曲の数(= 計算している部品の数)と、
+画面が見えているかを一緒に書きます。心拍の行の後ろにも、合計と「音の時計」(10秒の間に
+AudioContext の時計が何秒進んだか。つまずいた後に取り戻そうとすると、ずれが出る)を足します。
+
+    ⚠️ 音の出口がつまずきました : +3回・+42ms(合計 5回・61ms)/ 画面 hidden / 聞こえている曲 2(…)
+
+⚠️ 記録するだけで、再生には何も影響しません。原因が分かって直したら、この節ごと消してよい
+   (CLAUDE.md の「本番リリース前に削除するもの」に登録済み。このファイルごと消す時も一緒に消える)。
+*/
+
+// 前の1秒の時点の、つまずきの合計(回数・秒)。null = まだ一度も読んでいない
+let debugUnderrunLast = null;
+
+// 「この Chrome では数えられません」を1回だけ出すための印
+let debugPlaybackStatsMissingLogged = false;
+
+// 前の心拍の時点の、AudioContext の時計と指の時計(performance.now)
+let debugHeartbeatClock = null;
+
+/**
+ * 音の出口のつまずきの合計を読みます(v313)。
+ *
+ * @return {{events:number,durationSec:number}|null} 読めない時は null
+ */
+function readDebugPlaybackStats(){
+
+    if(typeof deckAudioCtx === "undefined" || !deckAudioCtx){ return null; }
+
+    /*
+    playbackStats は「生きている」物で、Chrome が約1秒ごとに中身を新しくします。
+    underrunEvents   … 音の出口が音を受け取れなかった回数(AudioContext を作ってからの合計)
+    underrunDuration … その長さの合計(秒)
+    */
+    const stats = deckAudioCtx.playbackStats;
+
+    if(!stats || typeof stats.underrunEvents !== "number"){ return null; }
+
+    return { events: stats.underrunEvents, durationSec: stats.underrunDuration || 0 };
+
+}
+
+/**
+ * いま聞こえている曲の数と、2枚のデッキの音量を文字にします(v313)。
+ *
+ * 新しい伸び縮みを使っている時は、聞こえている曲の数 = 計算している部品の数です
+ * (音量0のデッキの部品は、ほとんど計算しないため)。
+ *
+ * @return {string}
+ */
+function describeDebugAudibleDecks(){
+
+    let audibleCount = 0;
+
+    const parts = [deckAudioA,deckAudioB].map(function(deck){
+
+        // デッキの音量つまみ(js/deck.js の deckGains)。回路が無い時は <audio> の音量
+        const gain = deckGains.get(deck);
+        const volume = gain ? gain.gain.value : deck.volume;
+
+        if(!deck.paused && volume > 0.0001){ audibleCount++; }
+
+        return "デッキ" + getDebugDeckName(deck) + " " + (deck.paused ? "止まっている" : "音量 " + volume.toFixed(2));
+
+    });
+
+    return "聞こえている曲 " + audibleCount + "(" + parts.join("・") + ")";
+
+}
+
+/**
+ * 心拍の行の後ろに足す、音の出口の様子(v313)。
+ *
+ *     / 音の時計 10.00秒(指の時計 10.00秒)/ つまずき 合計 5回(61ms)
+ *
+ * @return {string} 音量回路がまだ無い時は ""
+ */
+function describeDebugAudioOutput(){
+
+    if(typeof deckAudioCtx === "undefined" || !deckAudioCtx){ return ""; }
+
+    const now  = { ctxSec: deckAudioCtx.currentTime, perfMs: performance.now() };
+    const last = debugHeartbeatClock;
+
+    debugHeartbeatClock = now;
+
+    let text = "";
+
+    // 前の心拍からの、AudioContext の時計と指の時計の進み方。ふつうは同じ(10.00秒 と 10.00秒)
+    if(last){
+        text += " / 音の時計 " + (now.ctxSec - last.ctxSec).toFixed(2) + "秒" +
+                "(指の時計 " + ((now.perfMs - last.perfMs) / 1000).toFixed(2) + "秒)";
+    }
+
+    const stats = readDebugPlaybackStats();
+
+    if(stats){
+        text += " / つまずき 合計 " + stats.events + "回(" + Math.round(stats.durationSec * 1000) + "ms)";
+    }
+
+    return text;
+
+}
+
+/*
+1秒おきに、つまずきが増えていないかを見ます。
+
+setInterval の 1000 は「1秒ごと」。画面を消している間も、音を鳴らしているページの
+1秒おきの見張りは止められません(心拍の10秒おきが、画面を消しても出続けているのと同じ)。
+*/
+setInterval(function(){
+
+    if(typeof deckAudioCtx === "undefined" || !deckAudioCtx){ return; }
+
+    const stats = readDebugPlaybackStats();
+
+    if(!stats){
+
+        if(!debugPlaybackStatsMissingLogged){
+
+            debugPlaybackStatsMissingLogged = true;
+
+            logDebugEvent("音の出口のつまずき : この Chrome では数えられません(AudioContext.playbackStats が無い。Chrome 156 から)");
+
+        }
+
+        return;
+
+    }
+
+    const last = debugUnderrunLast;
+
+    debugUnderrunLast = stats;
+
+    // 初めて読んだ時は、比べる相手がいないので控えるだけ
+    if(!last){ return; }
+
+    if(stats.events <= last.events){ return; }
+
+    logDebugEvent(
+        "⚠️ 音の出口がつまずきました : +" + (stats.events - last.events) + "回・+" +
+        Math.round((stats.durationSec - last.durationSec) * 1000) + "ms" +
+        "(合計 " + stats.events + "回・" + Math.round(stats.durationSec * 1000) + "ms)" +
+        " / 画面 " + document.visibilityState +
+        " / " + describeDebugAudibleDecks()
+    );
+
+},1000);

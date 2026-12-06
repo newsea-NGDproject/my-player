@@ -871,12 +871,40 @@ function scheduleMetronomeBeats(){
     const untilSongSec = nowSongSec + METRONOME_LOOKAHEAD_SEC * rate;
 
     /*
-    いまの位置より後にある、最初の拍の番号を求めます。
-
-    Math.ceil は切り上げです。「0拍目から何拍ぶん進めば今の位置を
-    追い越すか」を切り上げると、次に来る拍の番号になります。
+    新しい伸び縮みの遅れ(秒)。部品を使っていない時は 0(v311 までと同じ)。
+    typeof で確かめるのは、js/stretch.js を読まない検証ページでも止まらないためです。
     */
-    let beatIndex = Math.ceil((nowSongSec - beat0Sec) / beatDurSongSec);
+    const stretchLatencySec = (typeof getDeckStretchLatencySec === "function") ? getDeckStretchLatencySec() : 0;
+
+    /*
+    いま耳に届いている曲の位置(曲内秒)(v313)。
+
+    (v312)曲の音は新しい伸び縮みの部品を通るので、0.15秒遅れて耳に届きます。部品の中には
+    「曲はもう通り過ぎたけれど、まだ耳に届いていない」0.15秒ぶん(曲内秒では × 再生速度)の音が入っています。
+    部品を使っていない時は stretchLatencySec が 0 なので、nowSongSec と同じ値になります(v311 までと同じ)。
+    */
+    const heardSongSec = nowSongSec - stretchLatencySec * rate;
+
+    /*
+    まだ耳に届いていない、最初の拍の番号を求めます。
+
+    Math.ceil は切り上げです。「0拍目から何拍ぶん進めば、耳に届いている位置を
+    追い越すか」を切り上げると、次に聞こえる拍の番号になります。
+
+    ⚠️ (v313)v312 は「いまの位置(nowSongSec)より後の拍」から数えていたので、カチッが1つ抜けることがありました
+       (竹弘の実機報告 2026-12-06:「シークが次の曲に移った瞬間にメトロノームが、同じ接続曲にも関わらず
+       たまに1拍消える」。XPERIA・S20・S26 のどれでも)。
+       曲が繋がった瞬間・シークした時・マイピッチを変えた時は、clearScheduledClicks() がまだ鳴っていない
+       カチッを取り消します。曲の位置では通り過ぎたが、部品の中にあってまだ耳に届いていない拍
+       (0.15秒以内)のカチッも、このとき取り消されます。v312 は数え直しを「いまの位置より後」から
+       始めたので、その拍だけ誰も鳴らしませんでした。1拍が 0.46秒(マイピッチ 130)なら、
+       およそ3回に1回この0.15秒の窓に当たる =「たまに」。
+       耳に届いている位置から数えれば、その拍は「これから鳴らす拍」に入り、取り消された時刻と同じ時刻に
+       鳴らし直されます(下の atCtxSec の式で、今より後の時刻になる)。
+       すでに鳴り始めているカチッは取り消されずに残っているので、同じ拍をもう一度予約しても
+       shouldSkipDoubleHit() が見送ります(2打にはならない)。
+    */
+    let beatIndex = Math.ceil((heardSongSec - beat0Sec) / beatDurSongSec);
 
     /*
     前回の続きから予約します。
@@ -910,11 +938,9 @@ function scheduleMetronomeBeats(){
         カチッは部品を通らない(全体の音量つまみへ直につながる)ので、同じだけ後ろで鳴らします。
         部品を使っていない時は 0(v311 までと同じ式)。
         🎬 の無音の間の刻み(下の scheduleMetronomeFreeRun)は、ここで予約した最後のカチッから
-        数えるので、自動で同じだけずれます(直す所は、この1行だけ)。
-        typeof で確かめるのは、js/stretch.js を読まない検証ページでも止まらないためです。
+        数えるので、自動で同じだけずれます。
+        stretchLatencySec は、上の「耳に届いている位置」と同じ値を使います(v313 でループの外へ出した)。
         */
-        const stretchLatencySec = (typeof getDeckStretchLatencySec === "function") ? getDeckStretchLatencySec() : 0;
-
         const atCtxSec = nowCtxSec + (beatSongSec - nowSongSec) / rate + stretchLatencySec;
 
         scheduleMetronomeClick(atCtxSec);
