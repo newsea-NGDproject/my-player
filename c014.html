@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v311)
+        ノリRun (v312)
         メインメニュー
 
     </title>
@@ -10598,6 +10598,23 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             </button>
 
             <!--
+                (v312)曲の速さを変えても声の高さを保つ部品(追加4。js/stretch.js)。
+                ライセンスの種類は npm の package.json("license": "MIT")と、本家の LICENSE.txt で確かめた
+                (2026-12-06。版 1.3.2。著作権者 Geraint Luff / Signalsmith Audio Ltd.)。
+            -->
+            <button type="button" class="license-item"
+                    data-license-file="lib/signalsmith-stretch-LICENSE.md"
+                    data-license-name="Signalsmith Stretch"
+                    data-license-type="MIT License"
+                    data-license-url="https://github.com/Signalsmith-Audio/signalsmith-stretch">
+                <span class="license-item-name">Signalsmith Stretch</span>
+                <span class="license-item-note">
+                    <span class="text-chunk">曲の速さを変えても</span><span class="text-chunk">声の高さを保つ</span>
+                    / <span class="text-chunk">MIT License</span>
+                </span>
+            </button>
+
+            <!--
                 商標の欄(v298)。
                 文言はデンソーウェーブの公式 FAQ の例文そのままです(「登録商標文の例を知りたい」2026-11-29 に確かめた)。
                 「QRコード」という名前を使う時は、この一文を載せる決まり(載せれば手続きは要らない)。
@@ -11726,6 +11743,16 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         flex:1; overflow-y:auto; padding:6px 10px;
         white-space:pre-wrap; word-break:break-all;
     }
+    /*
+    (v312)新しい伸び縮みのスイッチ(開発用。下の script の説明)。見出しのボタンの列は幅がいっぱいなので、
+    見出しの下に1行の帯で置きます。
+    */
+    #debug-stretch-bar{
+        padding:4px 10px 0;
+    }
+    #debug-stretch-switch{
+        width:100%; margin-top:0; padding:4px 8px; font-size:0.75rem;
+    }
 
     /*
     【最小化した状態】
@@ -11755,7 +11782,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     #debug-log-panel.minimized #debug-log-body,
     #debug-log-panel.minimized #debug-log-copy,
     #debug-log-panel.minimized #debug-log-clear,
-    #debug-log-panel.minimized #debug-log-dbclear{
+    #debug-log-panel.minimized #debug-log-dbclear,
+    #debug-log-panel.minimized #debug-stretch-bar{
         display:none;
     }
     #debug-log-panel.minimized #debug-log-header{
@@ -11775,6 +11803,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             <button id="debug-log-toggle">▲</button>
         </span>
     </div>
+    <!-- (v312)新しい伸び縮みのスイッチ(開発用)。下の script の「新しい伸び縮みのスイッチ」の説明 -->
+    <div id="debug-stretch-bar"><button id="debug-stretch-switch">🎚️ 新しい伸び縮み</button></div>
     <div id="debug-log-body"></div>
 </div>
 <script>
@@ -11987,6 +12017,65 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         };
 
     })();
+
+    /*
+    ---- (v312)新しい伸び縮みのスイッチ(開発用)----
+
+    v312 から、曲の速さを変える時は、Chrome の音程維持(WSOLA)ではなく、新しい伸び縮みの部品
+    (Signalsmith Stretch。js/stretch.js)で声の高さを保ちます。実際に走って何かあった時にすぐ今までの音に
+    戻せるよう、ここで「使う / 使わない」を切り替えられるようにしました(竹弘 OK 2026-12-06)。
+    アプリの中での聴き比べにも使えます。
+
+    ⚠️ 効くのは次に起動した時からです。部品は最初の音の回路を作る時に一度だけつなぐので、鳴っている途中では
+       入れ替えられません(js/stretch.js の【用意の流れ】)。押した後に「今すぐ読み込み直す」も選べます。
+    ⚠️ 控えは localStorage(アプリを閉じても残る小さな帳面)の STRETCH_OFF_KEY。js/stretch.js の
+       DECK_STRETCH_OFF_KEY と同じ名前にすること。"1" なら使わない・無ければ使う。
+    ⚠️ 本番リリース前に、この🐛のブロックごと消す(CLAUDE.md「本番リリース前に削除するもの」)。
+       その時、js/stretch.js の isDeckStretchTurnedOff も一緒に消す。
+    */
+    const STRETCH_OFF_KEY = "norirun_stretch_off";
+    const stretchSwitch = document.getElementById("debug-stretch-switch");
+
+    function readStretchOff(){
+        try{
+            return localStorage.getItem(STRETCH_OFF_KEY) === "1";
+        }
+        catch(error){
+            return false;
+        }
+    }
+
+    function refreshStretchSwitch(){
+        stretchSwitch.textContent = readStretchOff()
+            ? "🎚️ 新しい伸び縮み : 使わない(押すと「使う」に)"
+            : "🎚️ 新しい伸び縮み : 使う(押すと「使わない」に)";
+    }
+
+    stretchSwitch.onclick = function(){
+
+        const nextOff = !readStretchOff();
+        const nextName = nextOff ? "使わない(今までの Chrome の音程維持)" : "使う";
+
+        try{
+            if(nextOff){ localStorage.setItem(STRETCH_OFF_KEY,"1"); }
+            else{ localStorage.removeItem(STRETCH_OFF_KEY); }
+        }
+        catch(error){
+            alert("切り替えられませんでした : " + (error && error.name));
+            return;
+        }
+
+        refreshStretchSwitch();
+
+        console.log("【開発用】新しい伸び縮み : 次の起動から「" + nextName + "」にしました");
+
+        if(confirm("次に起動した時から、新しい伸び縮みを「" + nextName + "」にします。\n今すぐ読み込み直しますか?(鳴っている曲は止まります)")){
+            location.reload();
+        }
+
+    };
+
+    refreshStretchSwitch();
 
     /*
     「コピー」ボタン(2026-08-22追加)。
@@ -12563,6 +12652,17 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     順番には関係ありませんが、曲を載せる係(deck.js)の隣に置いています。
 -->
 <script src="js/mp3-remux.js"></script>
+
+<!--
+    (v312)新しい伸び縮み(追加4)。曲の速さを変えても声の高さを保つ部品(Signalsmith Stretch・MIT)と、
+    それをデッキの音の通り道にはさむ係(js/stretch.js)。
+    lib/signalsmith-stretch.js は npm の signalsmith-stretch 1.3.2 を1文字も変えずに置いたもの
+    (ライセンス全文は lib/signalsmith-stretch-LICENSE.md。⚙️ →「📜 ライセンス」で出る。docs/licenses.md も参照)。
+    どちらも読み込んだその場では何も呼びません(js/deck.js が最初の音の回路を作った時に、js/stretch.js の
+    startDeckStretch を呼ぶ)。順番には関係ありませんが、デッキの係(deck.js)の近くに置いています。
+-->
+<script src="lib/signalsmith-stretch.js"></script>
+<script src="js/stretch.js"></script>
 
 <script src="js/db.js"></script>
 <script src="js/setup.js"></script>

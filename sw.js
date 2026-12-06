@@ -1,4 +1,4 @@
-const CACHE_NAME = 'norirun-v311';
+const CACHE_NAME = 'norirun-v312';
 
 const ASSETS = [
   'index.html',
@@ -28,6 +28,10 @@ const ASSETS = [
   'lib/qrcode-generator.js',
   'lib/qrcode-generator-LICENSE.md',
 
+  // (v312)曲の速さを変えても声の高さを保つ部品(追加4。Signalsmith Stretch・MIT)と、そのライセンス全文
+  'lib/signalsmith-stretch.js',
+  'lib/signalsmith-stretch-LICENSE.md',
+
   // c014(メインメニュー)のJavaScript。
   // v73で、c014.htmlに直接書いていた約1,900行を機能ごとに分割した。
   //
@@ -42,6 +46,7 @@ const ASSETS = [
   'js/deck.js',
   'js/opening.js',      // (v305)起動オープニング(c011.html から引っ越し)
   'js/mp3-remux.js',    // (v290)mp3 を MP4 に詰め替える
+  'js/stretch.js',      // (v312)新しい伸び縮みの部品を、デッキの音の通り道にはさむ係
   'js/db.js',
   'js/setup.js',
   'js/scanner.js',
