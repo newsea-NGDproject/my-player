@@ -688,6 +688,53 @@ const deckGains = new Map();
 // 全体の音量つまみ(v239)。2枚のデッキとノリノリアシストの音が、ここを通ってスピーカーへ出ます
 let deckMasterGain = null;
 
+/*
+---- (v314)【開発用の実験】音の出口のゆとり(🐛 のスイッチ)----
+
+竹弘の実機(v312〜v313):XPERIA で画面を消している時だけ、曲を重ねている間に音が乱れる
+(新しい伸び縮みの部品が2つとも計算する間。部品を使わなければ乱れない。画面を点けていれば乱れない)。
+v313 のログでは、その間だけ AudioContext の時計が 10秒で最大 0.93秒 先へ進んでいた
+(音を作る係が遅れ、Chrome が取り戻そうとして音の一部を捨てている形)。
+
+AudioContext を作る時に latencyHint(どれだけ先まで音を作っておくか = 音の出口のゆとり)を渡すと、
+Chrome は音を大きめの束で用意するようになり、音を作る係が少し遅れても間に合いやすくなります。
+画面を消した時に係の順番が回ってくるのが遅れることが原因なら、これで乱れが消えるはず、という実験です
+(竹弘と決めた「案A」2026-12-06)。
+
+    ふつう(初めの設定)… 今までどおり、何も渡さない(= "interactive"。v313 までと同じ)
+    大きめ             … DECK_OUTPUT_ROOMY_SEC(0.1秒)を渡す
+
+⚠️ 大きめにすると、音が耳に届くまでが、ゆとりの分だけ遅れます。曲もカチッも同じ AudioContext から出るので、
+   2つの間はずれません(カチッが曲より遅れる・早まることはない)。
+   ⚠️ ただし同期モードの「Bluetooth の遅れ」は、測った時のゆとりのまま保存されています。大きめで同期モードを
+   使う時は測り直すこと(本番に入れる時は、自動で直す作りを考える)。
+⚠️ 効くのは次に起動した時から(AudioContext は1回しか作らないため)。控えは localStorage の DECK_OUTPUT_ROOMY_KEY
+   (c014.html の🐛のブロックの ROOMY_KEY と同じ名前にすること)。"1" なら大きめ。
+⚠️ 本番リリース前に:実験の結果で、ふつう・大きめのどちらかに決めて、スイッチ(この3つと c014.html の🐛のブロック)は消す
+   (CLAUDE.md「本番リリース前に削除するもの」)。
+*/
+const DECK_OUTPUT_ROOMY_KEY = "norirun_output_roomy";
+const DECK_OUTPUT_ROOMY_SEC = 0.1;
+
+/**
+ * 🐛 のスイッチで「音の出口のゆとり」を大きめにしてあるか(v314。開発用の実験)。
+ *
+ * localStorage は、使えない設定の端末では読むだけでエラーになることがあるので try で囲みます
+ * (読めなければ、今までどおりの「ふつう」)。
+ *
+ * @return {boolean}
+ */
+function isDeckOutputRoomy(){
+
+    try{
+        return localStorage.getItem(DECK_OUTPUT_ROOMY_KEY) === "1";
+    }
+    catch(error){
+        return false;
+    }
+
+}
+
 /**
  * 音量回路を用意します。すでにあれば何もしません。
  *
@@ -702,7 +749,31 @@ function ensureDeckAudioGraph(){
 
     try{
 
-        deckAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        /*
+        (v314)🐛 のスイッチで「音の出口のゆとり」を大きめにしてある時だけ、latencyHint を渡します
+        (上の DECK_OUTPUT_ROOMY_KEY の説明)。ふつうの時は、v313 までと同じく何も渡しません。
+        { latencyHint: 0.1 } は「0.1秒ぶん先まで音を用意しておいてよい」という頼み方です
+        (Chrome は端末に合わせて近い大きさに丸めます。実際の値は下のログの baseLatency)。
+        */
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        let roomy = isDeckOutputRoomy();
+
+        if(roomy){
+            /*
+            頼み方を受け付けない古いブラウザでは、ここでエラーになります。その時は今までどおり(ふつう)で作ります
+            (外側の catch へ落ちると、音量回路ごと作られなくなるため)。
+            */
+            try{
+                deckAudioCtx = new AudioContextClass({ latencyHint: DECK_OUTPUT_ROOMY_SEC });
+            }
+            catch(error){
+                console.warn("音の出口のゆとりを大きめにできませんでした(ふつうで作ります) :",error.name,error.message);
+                deckAudioCtx = null;
+                roomy = false;
+            }
+        }
+
+        if(!deckAudioCtx){ deckAudioCtx = new AudioContextClass(); }
 
         /*
         全体の音量つまみ(v239)を、デッキの回路より先に作ります。
@@ -749,7 +820,18 @@ function ensureDeckAudioGraph(){
 
         });
 
-        console.log("デッキの音量回路を作りました");
+        /*
+        (v314)音の出口のゆとりも一緒に書きます。baseLatency は「Chrome が音を用意しておく量(秒)」で、
+        ゆとりを大きめにすると増えます。古い Chrome には無いので、無ければ書きません。
+        */
+        const baseLatencyMs = isFinite(deckAudioCtx.baseLatency) ? Math.round(deckAudioCtx.baseLatency * 1000) : null;
+
+        console.log(
+            "デッキの音量回路を作りました(音の出口のゆとり : " +
+            (roomy ? "大きめ " + Math.round(DECK_OUTPUT_ROOMY_SEC * 1000) + "ms を頼みました" : "ふつう") +
+            (baseLatencyMs !== null ? " / baseLatency " + baseLatencyMs + "ms" : "") +
+            " / " + deckAudioCtx.sampleRate + "Hz)"
+        );
 
         /*
         (v312)新しい伸び縮み(Signalsmith Stretch)の用意を始めます(js/stretch.js)。

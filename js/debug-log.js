@@ -514,7 +514,132 @@ function describeDebugAudioOutput(){
         text += " / つまずき 合計 " + stats.events + "回(" + Math.round(stats.durationSec * 1000) + "ms)";
     }
 
+    // (v314)音の出口のゆとり(🐛 のスイッチ)と、Chrome が実際に用意している量
+    text += " / " + describeDebugOutputRoom();
+
     return text;
+
+}
+
+/**
+ * 音の出口のゆとりを文字にします(v314)。
+ *
+ *     ゆとり ふつう(base 10ms・out 43ms)
+ *
+ * base … baseLatency。Chrome が音を用意しておく量(ゆとりを大きめにすると増える)
+ * out  … outputLatency。そこから耳(イヤホン)に届くまでにかかる見込み(Bluetooth だと大きい)
+ * 古い Chrome で読めない値は「?」にします。
+ *
+ * @return {string}
+ */
+function describeDebugOutputRoom(){
+
+    const roomyText = (typeof isDeckOutputRoomy === "function" && isDeckOutputRoomy()) ? "大きめ" : "ふつう";
+
+    function toMs(sec){ return isFinite(sec) ? Math.round(sec * 1000) + "ms" : "?"; }
+
+    return "ゆとり " + roomyText + "(base " + toMs(deckAudioCtx.baseLatency) + "・out " + toMs(deckAudioCtx.outputLatency) + ")";
+
+}
+
+
+// ==========================================================
+// 【開発用調査ログ】(v314)音の時計の1秒ごとの見張り
+// ==========================================================
+/*
+v313 のログで分かったこと(2026-12-06):
+  ① XPERIA で画面を消して曲を重ねている間(新しい伸び縮みの部品あり)は、音の時計が 10秒で最大 0.93秒 進みすぎた。
+     「つまずき」の数(playbackStats)は 0 のまま → 見張るなら、つまずきの数より音の時計の進み方
+  ② 音全体が約0.5秒止まった形跡が2回(S26 13:37・XPERIA 13:53)。竹弘も先週から「たまに一瞬音が止まる」
+     (イヤホンの時。v312 の部品より前から)。10秒おきの心拍では、いつ止まったかが10秒の幅でしか分からない
+
+そこで1秒おきに、音の時計(AudioContext.currentTime)が指の時計(performance.now)と同じだけ進んだかを比べ、
+DEBUG_CLOCK_JUMP_SEC より食い違った時だけ1行出します。止まった(遅れた)のか、進みすぎたのかも書きます。
+あわせて、音の出口の状態が変わった時(statechange)・音の出口のエラー(error)・音の出力機器が変わった時
+(devicechange。イヤホンをつないだ・外れた)も1行出します。止まった瞬間の前後に何があったかを見るためです。
+
+    ⚠️ 音の時計が止まりました : 指の時計 1.00秒の間に 音の時計 0.48秒(−520ms)/ 画面 visible / 聞こえている曲 1(…)/ ゆとり ふつう(…)
+
+⚠️ 記録するだけで、再生には何も影響しません。原因が分かったら、この節ごと消してよい
+   (CLAUDE.md の「本番リリース前に削除するもの」に登録済み。このファイルごと消す時も一緒に消える)。
+*/
+
+/*
+何秒食い違ったら書くか。音の時計は、Chrome が音を束で用意するたびに飛び飛びに進む
+(ゆとり 大きめなら 0.1秒くらいずつ)ので、それより十分大きくしておく。0.5秒止まる件は必ず引っかかる。
+⚠️ ①の進みすぎ(10秒で 0.4〜0.9秒 = 1秒あたり 0.04〜0.09秒)は、均等に進みすぎると1秒の見張りには
+   引っかからない。そちらは心拍の「音の時計 ◯秒(指の時計 10.00秒)」で見る。
+*/
+const DEBUG_CLOCK_JUMP_SEC = 0.2;
+
+// 前の1秒の時点の、音の時計・指の時計・音の出口の状態
+let debugSecondClock = null;
+
+// statechange・error の耳を付けた AudioContext(同じ物に2回付けないため)
+let debugWatchedAudioCtx = null;
+
+/**
+ * 1秒の間に、音の時計が指の時計と食い違ったかを調べます(v314)。
+ *
+ * 音の出口が止まっている時(竹弘が止めて休ませた時など。state が "running" でない)と、
+ * 見張りそのものが遅れた時(画面を消した直後・スマホが眠った時。指の時計で 0.5秒未満か 3秒より長い)は比べません。
+ *
+ * @param  {{ctxSec:number,perfMs:number,state:string}|null} last - 前の1秒の時点
+ * @param  {{ctxSec:number,perfMs:number,state:string}}      now  - いま
+ * @return {string} 食い違った時は「止まりました : …」か「進みすぎました : …」、ふつうは ""
+ */
+function findDebugClockJump(last,now){
+
+    if(!last){ return ""; }
+
+    if(last.state !== "running" || now.state !== "running"){ return ""; }
+
+    const realSec = (now.perfMs - last.perfMs) / 1000;
+
+    if(realSec < 0.5 || realSec > 3){ return ""; }
+
+    const ctxSec = now.ctxSec - last.ctxSec;
+    const gapSec = ctxSec - realSec;
+
+    if(Math.abs(gapSec) < DEBUG_CLOCK_JUMP_SEC){ return ""; }
+
+    return (gapSec < 0 ? "止まりました" : "進みすぎました") +
+           " : 指の時計 " + realSec.toFixed(2) + "秒の間に 音の時計 " + ctxSec.toFixed(2) + "秒" +
+           "(" + (gapSec > 0 ? "+" : "−") + Math.round(Math.abs(gapSec) * 1000) + "ms)";
+
+}
+
+/**
+ * 音の出口(AudioContext)に、状態の変化とエラーの耳を付けます(v314)。
+ * 音の出口は最初の曲を鳴らす時に作られるので、1秒おきの見張りの中で「できていたら付ける」形にしています。
+ */
+function watchDebugAudioContext(){
+
+    if(debugWatchedAudioCtx === deckAudioCtx){ return; }
+
+    debugWatchedAudioCtx = deckAudioCtx;
+
+    deckAudioCtx.addEventListener("statechange",function(){
+        logDebugEvent("音の出口の状態 : " + deckAudioCtx.state + " / 画面 " + document.visibilityState);
+    });
+
+    // 音の出口のエラー(出力機器の不具合など)。この知らせを出さない Chrome では、何も起きないだけ
+    deckAudioCtx.addEventListener("error",function(event){
+        const error = event && event.error;
+        logDebugEvent("⚠️ 音の出口のエラー : " + (error ? error.name + " " + error.message : "(中身なし)") + " / 画面 " + document.visibilityState);
+    });
+
+}
+
+/*
+音の出力機器が変わった時(イヤホンをつないだ・外れた・Bluetooth が切れた)。
+navigator.mediaDevices が無い端末では何もしません。
+*/
+if(navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === "function"){
+
+    navigator.mediaDevices.addEventListener("devicechange",function(){
+        logDebugEvent("🎧 音の出力機器が変わりました(devicechange) / 画面 " + document.visibilityState);
+    });
 
 }
 
@@ -527,6 +652,26 @@ setInterval の 1000 は「1秒ごと」。画面を消している間も、音�
 setInterval(function(){
 
     if(typeof deckAudioCtx === "undefined" || !deckAudioCtx){ return; }
+
+    /*
+    (v314)音の時計の1秒ごとの見張り(上の節)。つまずきの数より先に見ます
+    (つまずきの数が読めない Chrome でも、こちらは動くように)。
+    */
+    watchDebugAudioContext();
+
+    const nowClock = { ctxSec: deckAudioCtx.currentTime, perfMs: performance.now(), state: deckAudioCtx.state };
+    const clockJump = findDebugClockJump(debugSecondClock,nowClock);
+
+    debugSecondClock = nowClock;
+
+    if(clockJump){
+        logDebugEvent(
+            "⚠️ 音の時計が" + clockJump +
+            " / 画面 " + document.visibilityState +
+            " / " + describeDebugAudibleDecks() +
+            " / " + describeDebugOutputRoom()
+        );
+    }
 
     const stats = readDebugPlaybackStats();
 
