@@ -24,34 +24,31 @@
 
        元ピッチ 76 ×2 = 152(拍倍率をかけた曲の拍)× 1.12倍 = 170(走るテンポ)
 
-   【設定は2つ】(⚙️ →「👣 拍倍率」。2026-11-14 竹弘と決めた。② は 2026-11-15 に置き換えた。OFF は v282 で外した)
+   【設定は2つ】(⚙️ →「👣 拍倍率」。2026-11-14 竹弘と決めた。v317 で ② を外し、OFF を戻した)
 
        ① なるべく1倍の近く   再生の速さが 0.7〜1.4倍に入る倍率を選ぶ。初めはこれ(メインの機能。竹弘 2026-11-23)
-       ② なるべくなめらかに  (v281)曲ごとに倍率を1つ決め、速さはマイピッチに比例させる。安全装置(0.5〜2.0倍)に
-                            当たる時だけ隣の倍率へ。マイピッチを少し動かしても、速さが急に半分や倍にならない
-                            (⚠️ 竹弘が「① の 0.7〜1.4倍をもとに、曲ごとに倍率を固定し、選べないマイピッチをグレーにする」形に
-                              作り直したい。2026-11-23。作戦会議で案C に決めた。v295 = 段1 で範囲を計算して表示するだけにした
-                              〔3-3. の節〕。グレー・マイピッチの移動・倍率の決め方は段2〔⑭ プレイリストの後〕。それまでは v281 の形のまま)
+       OFF                  (v317 で戻した)倍率を使わない(いつも ×1)。速さだけで合わせ、0.5〜2.0倍で止まる。
+                            v281 までと同じ。🕺 の定規は安全装置の外がグレー(js/pitch.js の getRulerBpmRange が ×1 で計算する)
+
+   (v317)竹弘(2026-12-06):「offも比較で復活可能でしょうか。安全装置のグレーありがいいです」「②は不要で」。
+       追加4(v312〜v315。新しい伸び縮み)で 0.7倍付近の音質が良くなったので、倍率を使わない鳴らし方と比べるため。
+       保存してある "smooth"(②)・"march"(旧②)は ① として読み、① で保存し直す(下の loadBeatMultiplierSetting)。
+       ② の作り直し(v295 の段1 = 選べるマイピッチの範囲の表示・⑭ の後の段2)は取りやめ、3-3. の節ごと外した。
+       ② の決め方(「元ピッチ × 倍率」をまん中 158 に近づける)と段1 の計算は、git の v316 までのこのファイルに残っている
 
    (v282)① の幅を 0.8〜1.6倍 → 0.7〜1.4倍 にした。竹弘の実機の感想(2026-11-23):
        「0.7～1.4倍くらいがよさそうです。1.6倍だとちょっと曲が早すぎる気がしました。
          0.7倍については音質劣化もギリギリ耐えられるレベルでした」
 
-   (v282)OFF(今までどおり。速さだけで合わせ、0.5〜2.0倍で止まる)を外した。竹弘(2026-11-23):
+   (v282)OFF(今までどおり。速さだけで合わせ、0.5〜2.0倍で止まる)を一度外した。竹弘(2026-11-23):
        「ノリノリRun再生のマイピッチの範囲内(ウォーキングBPM100から全力ダッシュBPM250)が重要」
        「元ピッチBPM39(あの日の約束)や、元ピッチBPM44.98(海の幽霊)などは、OFFではマイピッチの範囲外の速度で、
          再生対象外となってしまう。×2以上の再生が必須ということがわかりました」
-   保存してある OFF("off")は、① として読み、① で保存し直します(下の loadBeatMultiplierSetting)。
+   → v317 で、比べるために戻した(上の【設定は2つ】)。初めの設定は ① のまま。
 
-   ② は v275〜v280 では「いったん行進の範囲へ揃える」でした(曲の拍を 68〜135 へ揃えてから速める。
-   マラソン以上では原曲より遅くしない)。竹弘の実機の感想(2026-11-15):
-       「マイピッチ設定が一番遅いBPM100だと曲が1.6倍速、BPM110にすると0.8倍速になる曲があるのだけど、
-         ちょっとピッチを上げたのに速度が極端に落ちるのが違和感があるんだよね」
-   ①も旧②も「いまのマイピッチ」で倍率を選ぶので、どこかで必ず速さが跳びます(跳ぶ場所が違うだけ)。
-   そこで「いまのマイピッチで選ばない」新しい②に置き換えました(名前は竹弘が決めた)。
-   保存してある旧②の値("march")は、新しい②として読みます(下の loadBeatMultiplierSetting)。
-
-   (v275〜v281 は OFF も選べた。竹弘が「実装前との比較をしたい」ためで、v282 で上のとおり外した)
+   (経緯)② は v275〜v280 では「いったん行進の範囲へ揃える」、v281〜v316 は「なるべくなめらかに」だった。
+   竹弘の実機の感想(2026-11-15):「ちょっとピッチを上げたのに速度が極端に落ちるのが違和感があるんだよね」で
+   v281 に置き換え、v317 で外した(竹弘「②は不要で」)。
 
    ------------------------------------------------------------
    【作る順番】(1段 = 1版。竹弘の GO の後に次の段)
@@ -62,9 +59,10 @@
                   上半分の「ノリRunBPM ×2」(実機 OK)
        段3(v277)×½・×¼ も効かせる(0拍目の位置・接続点を偶数の拍に・ずらす拍・カチッの側)
        続き(v279・v280)ノリ注入の「表打ちの確認 2/2」で、×½・×¼ のカチッを表に(getTrackStrideOffsetBeats)
-       続き(v281)② を「なるべくなめらかに」に置き換えた(上の【設定は2つ】・1. の BEAT_MULTIPLIER_SMOOTH_CENTER_BPM)
+       続き(v281)② を「なるべくなめらかに」に置き換えた(v317 で ② ごと外した)
        続き(v282)OFF を外した・① を 0.7〜1.4倍に・🕺 の定規はマイピッチの範囲(100〜250)の外もグレーにして止める
                   (js/pitch.js の getRulerBpmRange。この 1. の BEAT_MULTIPLIER_PITCH_MIN / _MAX を使う)
+       続き(v317)② を外し、OFF を戻した(比べるため。上の【設定は2つ】)
 
    【倍率が入った所】(どれもこのファイルの関数を通す。式を書き写さない)
 
@@ -101,21 +99,21 @@
 設定の値。DB の settings ストアに "beat_multiplier_mode" という名前で、この文字のまま保存します
 (docs/db-schema.md)。⚠️ 保存されるので、文字を変えると前の設定が読めなくなります。
 */
-const BEAT_MULTIPLIER_MODE_NEAR   = "near";
-const BEAT_MULTIPLIER_MODE_SMOOTH = "smooth";   // (v281)② なるべくなめらかに
+const BEAT_MULTIPLIER_MODE_NEAR = "near";
 
 /*
-(v281)v275〜v280 の②「いったん行進の範囲へ揃える」の値。もう選べませんが、竹弘のスマホに保存されて
-いるので、読み込む時だけ新しい②(SMOOTH)に読み替えます(loadBeatMultiplierSetting)。
+(v317)OFF(倍率を使わない。いつも ×1)。v275〜v281 と同じ値 "off"(v282〜v316 は外していて、保存してある "off" を
+① に読み替えていた。v282 からは読み替えて保存し直しているので、どの端末にも "off" は残っていない)。
 */
+const BEAT_MULTIPLIER_MODE_OFF = "off";
+
+/*
+もう選べない②の値。保存されていることがあるので、読み込む時だけ ①(NEAR)に読み替えます(loadBeatMultiplierSetting)。
+    "smooth" … v281〜v316 の②「なるべくなめらかに」(v317 で外した。竹弘「②は不要で」)
+    "march"  … v275〜v280 の②「いったん行進の範囲へ揃える」(v281 で "smooth" に読み替えていた)
+*/
+const BEAT_MULTIPLIER_MODE_OLD_SMOOTH = "smooth";
 const BEAT_MULTIPLIER_MODE_OLD_MARCH = "march";
-
-/*
-(v282)v275〜v281 の OFF(今までどおり)の値。もう選べませんが、保存されていることがあるので、
-読み込む時だけ ①(NEAR)に読み替えます(loadBeatMultiplierSetting)。
-v281 までは BEAT_MULTIPLIER_MODE_OFF という名前でした(使う所が無くなったので名前を変えた)。
-*/
-const BEAT_MULTIPLIER_MODE_OLD_OFF = "off";
 
 /*
 ① なるべく1倍の近く の「速さの幅」。0.7〜1.4倍。
@@ -134,33 +132,12 @@ const BEAT_MULTIPLIER_NEAR_RATE_MIN = 0.7;
 const BEAT_MULTIPLIER_NEAR_RATE_MAX = 1.4;
 
 /*
-(v281)② なるべくなめらかに の数値。
-
-    マイピッチの範囲 … 100〜250(js/setup.js の定規の minBpm・maxBpm と同じ値)
-                       (v282)🕺 の上半分の定規も、この範囲の外をグレーにして止めます(js/pitch.js の getRulerBpmRange)
-    まん中           … √(100 × 250) ≒ 158.1(掛け算で見たまん中。100 の 1.58倍が 158、158 の 1.58倍が 250)
-
-【決め方】(decideBeatMultiplier の中。竹弘と決めた 2026-11-15)
-    曲ごとに「元ピッチ × 倍率」が、このまん中 158 にいちばん近い倍率を選びます(掛け算で比べる = log2 の差)。
-    その倍率が、いまのマイピッチで安全装置(0.5〜2.0倍)の内側なら、それで決まり。外なら、内側に入る倍率のうち
-    いちばん 158 に近いもの(= 隣の倍率)にします。
-
-        元ピッチ 144(アルビレオ)… ×1(144)。マイピッチ 100〜250 で 0.69〜1.74倍。一度も跳ばない
-        元ピッチ 85             … ×2(170)。0.59〜1.47倍。一度も跳ばない
-        元ピッチ 59             … ×2(118)。236 までは ×2(〜2.0倍)、237 から ×4(1.00倍〜)へ1回だけ
-        元ピッチ 220            … ×1(220)。109 までは ×½(0.91倍〜)、110 から ×1(0.50倍〜)へ1回だけ
-
-【なぜ 158 なのか】「元ピッチ × 倍率」は必ず 111.8〜223.6(158 の ÷√2〜×√2)に入ります。その曲を
-    0.5〜2.0倍で鳴らせるのは、マイピッチ「元ピッチ×倍率 ÷ 2」〜「× 2」の間なので、**マイピッチ 112〜223 では、
-    どの曲も倍率が切り替わりません**(速さが跳ばない)。跳ぶ曲があるのは、端(100〜112・224〜250)だけです。
-    ① は「いまのマイピッチで 0.7〜1.4倍」なので、跳ぶ場所が曲ごとにマイピッチの真ん中にも来ます。
-
-⚠️ 引き換えに、遅いマイピッチでは曲がゆっくりめ(0.5〜0.9倍)になることがあります(説明文に書いた。竹弘 OK)。
-   走る人がよく使う 150〜190 では、① とほとんど同じ速さです。
+マイピッチの範囲 … 100〜250(js/setup.js の定規の minBpm・maxBpm と同じ値)。
+(v282)🕺 の上半分の定規も、この範囲の外をグレーにして止めます(js/pitch.js の getRulerBpmRange)。
+(v317 で、② なるべくなめらかに のまん中 BEAT_MULTIPLIER_SMOOTH_CENTER_BPM〔√(100 × 250) ≒ 158〕を、② と一緒に外した)
 */
 const BEAT_MULTIPLIER_PITCH_MIN = 100;
 const BEAT_MULTIPLIER_PITCH_MAX = 250;
-const BEAT_MULTIPLIER_SMOOTH_CENTER_BPM = Math.sqrt(BEAT_MULTIPLIER_PITCH_MIN * BEAT_MULTIPLIER_PITCH_MAX);
 
 /*
 選べる倍率と、比べる順番。
@@ -228,7 +205,7 @@ let beatMultiplierMode = BEAT_MULTIPLIER_MODE_NEAR;
     ・🕺 に入り直した・同期モードをスタートした(startBeatMultiplierSession。マイピッチが変わるため)
     ・その曲の元ピッチが変わった(ノリ注入をやり直した)
 
-⚠️ 設定(① / ②)を切り替えても、今の曲の控えはそのまま。次の曲から効きます。
+⚠️ 設定(① / OFF)を切り替えても、今の曲の控えはそのまま。次の曲から効きます。
 
 session は「🕺 に入った回の番号」です。入り直すたびに1つ増やし、古い回の控えを使わないようにします。
 */
@@ -260,8 +237,6 @@ let beatMultiplierSession = 0;
  *    → だから最初から「その曲が鳴る間の、いちばん低い〜いちばん高いマイピッチ」を受け取る形にした。
  *    **今(プログラムが無い間)は、同じ値を2つ渡します。** その時の答えは、作戦会議で決めた
  *    ① の決め方とまったく同じになります(幅が0なので、帯に入る倍率がちょうど1つ見つかる)。
- *    (v281)新しい②「なるべくなめらかに」は、曲ごとに倍率がほぼ決まっている(まん中 158 に近い倍率)ので、
- *    この例の 76 の曲は頭の 138 だけでも ×2 になり、そもそも当たりません。幅を受け取る形はそのまま使えます。
  *
  *    竹弘の希望「なんの為に準備したか忘れないように、後でわかるようにしといてね」で、ここに書いた。
  *    → CLAUDE.md「未実装の約束事」の「マイピッチのプログラム」・private/beat-multiplier-meeting.html の9章
@@ -270,15 +245,14 @@ let beatMultiplierSession = 0;
  *
  *    1. 選べる倍率(×1・×2・×½・×4・×¼)それぞれで、幅の低い方・高い方の速さを計算する
  *    2. 幅の間ずっと安全装置(0.5〜2.0倍)の内側にいられる倍率だけを候補にする
- *    3. 候補のうち、
- *         ① なるべく1倍の近く … 選び方の帯(0.7〜1.4倍。v281 までは 0.8〜1.6倍)にいちばん長く入るものを選ぶ
- *         ② なるべくなめらかに … (v281)「元ピッチ × 倍率」がまん中 158 にいちばん近いものを選ぶ
- *                                (BEAT_MULTIPLIER_SMOOTH_CENTER_BPM の説明。マイピッチを見ないので、跳ばない)
+ *    3. 候補のうち、① なるべく1倍の近く … 選び方の帯(0.7〜1.4倍。v281 までは 0.8〜1.6倍)にいちばん長く入るものを選ぶ
  *    4. 候補が1つも無い時(1曲の間にマイピッチが2倍以上変わる時だけ起きる)は、
  *       安全装置からのはみ出しがいちばん小さい倍率にする。その部分は今と同じく安全装置で止まる
  *       (将来のプログラムでは、グラフの坂に上限を付けて、こうならないようにする)
  *
  *    安全装置の幅は4倍(0.5〜2.0)、倍率は2倍刻み。だから幅が2倍以内なら、2. の候補は必ず見つかる。
+ *
+ *    (v317)OFF の時は、上の 1.〜4. を通らず、いつも ×1 を返します(倍率を使わない。速さは安全装置で止まる)。
  *
  * ⚠️ この関数は「計算するだけ」です。画面・DB・デッキには何も触りません
  *    (同じ値を渡せば、いつも同じ答え)。段1(v275)では 🐛 のログからだけ呼んでいます。
@@ -286,7 +260,7 @@ let beatMultiplierSession = 0;
  * @param  {number} baseBpm   - その曲の元ピッチ(js/pitch.js の getEffectiveBaseBpm)
  * @param  {number} pitchLow  - その曲が鳴る間の、いちばん低いマイピッチ(今は noriRunMyPitch)
  * @param  {number} pitchHigh - その曲が鳴る間の、いちばん高いマイピッチ(今は pitchLow と同じ値)
- * @param  {string} mode      - BEAT_MULTIPLIER_MODE_NEAR / _SMOOTH(ほかの値は ① として扱う。v282)
+ * @param  {string} mode      - BEAT_MULTIPLIER_MODE_NEAR / _OFF(v317。ほかの値は ① として扱う)
  * @return {{mode:string, multiplier:number, baseBpm:number, pitchLow:number, pitchHigh:number,
  *           rateLow:number, rateHigh:number, clamped:boolean}}
  *           multiplier … 倍率(2 なら「1拍に2歩」、0.5 なら「2拍に1歩」)
@@ -314,15 +288,20 @@ function decideBeatMultiplier(baseBpm,pitchLow,pitchHigh,mode){
     }
 
     /*
-    (v282)② 以外は、どれも ① として扱います(OFF を外したため)。
-    v281 までは、ここで OFF(倍率を使わず速さだけで合わせる)の答えを返していました。
-    知らない値が来ても ① になるので、答えの mode はいつも NEAR か SMOOTH のどちらかです。
+    (v317)OFF:倍率を使わず(×1)、速さだけで合わせます(v281 までと同じ答え)。
+    速さが安全装置(0.5〜2.0倍)の外になる時は、makeBeatMultiplierResult が止めた値と clamped = true を返します。
     */
-    if(mode !== BEAT_MULTIPLIER_MODE_SMOOTH){
+    if(mode === BEAT_MULTIPLIER_MODE_OFF){
 
-        mode = BEAT_MULTIPLIER_MODE_NEAR;
+        return makeBeatMultiplierResult(BEAT_MULTIPLIER_MODE_OFF,1,baseBpm,pitchLow,pitchHigh);
 
     }
+
+    /*
+    OFF 以外は、どれも ① として扱います。知らない値(v316 までの② "smooth" など)が来ても ① になるので、
+    答えの mode はいつも NEAR か OFF のどちらかです。
+    */
+    mode = BEAT_MULTIPLIER_MODE_NEAR;
 
     // 幅の中の、確かめるマイピッチを並べます(幅が0なら1つだけ)
     const pitches = listBeatMultiplierPitches(pitchLow,pitchHigh);
@@ -348,30 +327,19 @@ function decideBeatMultiplier(baseBpm,pitchLow,pitchHigh,mode){
 
         /*
         ① 選び方の帯に、幅のどれだけが入るか(0〜1。幅が0なら 0 か 1)。
-        (v281)② は帯を使わないので数えません(0 のまま。② は下の centerDistance で比べる)。
+        (v317 で ② を外したので、v281〜v316 にあった「mode が ① の時だけ数える」の分かれ道と、② の centerDistance は外した)
         */
         let inBandCount = 0;
 
-        if(mode === BEAT_MULTIPLIER_MODE_NEAR){
+        pitches.forEach(function(pitch){
 
-            pitches.forEach(function(pitch){
+            const band = getBeatMultiplierBand(pitch,mode);
 
-                const band = getBeatMultiplierBand(pitch,mode);
+            if(isBeatMultiplierRateInBand(pitch / songBeatBpm,band)){
+                inBandCount++;
+            }
 
-                if(isBeatMultiplierRateInBand(pitch / songBeatBpm,band)){
-                    inBandCount++;
-                }
-
-            });
-
-        }
-
-        /*
-        (v281)② なるべくなめらかに:「元ピッチ × 倍率」が、まん中 158 から掛け算でどれだけ離れているか。
-        log2 なので「倍率の段の何段ぶんか」(144 なら 0.13段、×2 の 288 なら 0.87段)。小さいほど選ばれます。
-        マイピッチを使わない値なので、マイピッチを少し動かしても選ばれる倍率は変わりません(安全装置に当たる時だけ変わる)。
-        */
-        const centerDistance = Math.abs(Math.log2(songBeatBpm / BEAT_MULTIPLIER_SMOOTH_CENTER_BPM));
+        });
 
         /*
         安全装置からどれだけはみ出すか(候補が1つも無い時の選び方に使う)。
@@ -387,11 +355,10 @@ function decideBeatMultiplier(baseBpm,pitchLow,pitchHigh,mode){
             multiplier: multiplier,
             isSafe: isSafe,
             inBandShare: inBandCount / pitches.length,
-            centerDistance: centerDistance,
             overflow: overflow
         };
 
-        if(isBetterBeatMultiplier(candidate,best,mode)){
+        if(isBetterBeatMultiplier(candidate,best)){
             best = candidate;
         }
 
@@ -407,9 +374,9 @@ function decideBeatMultiplier(baseBpm,pitchLow,pitchHigh,mode){
  * 同じくらい良い時は false(= 先に見た方を残す)。BEAT_MULTIPLIER_CHOICES の並び順が
  * そのまま「同じなら、どちらを選ぶか」の順番になります。
  *
- * (v281)mode を受け取るようにしました。どちらも安全装置に収まる時の比べ方が、① と ② で違うためです。
+ * (v281〜v316 は mode も受け取り、② の時は「元ピッチ × 倍率」がまん中 158 に近い方を選んでいた。v317 で ② を外した)
  */
-function isBetterBeatMultiplier(a,b,mode){
+function isBetterBeatMultiplier(a,b){
 
     if(!b){ return true; }
 
@@ -418,11 +385,6 @@ function isBetterBeatMultiplier(a,b,mode){
 
     // どちらも収まらない時は、はみ出しが小さい方
     if(!a.isSafe){ return a.overflow < b.overflow - BEAT_MULTIPLIER_EPSILON; }
-
-    // (v281)② なるべくなめらかに:どちらも収まる時は、「元ピッチ × 倍率」がまん中 158 に近い方
-    if(mode === BEAT_MULTIPLIER_MODE_SMOOTH){
-        return a.centerDistance < b.centerDistance - BEAT_MULTIPLIER_EPSILON;
-    }
 
     // ① どちらも収まる時は、選び方の帯に長く入る方
     return a.inBandShare > b.inBandShare + BEAT_MULTIPLIER_EPSILON;
@@ -433,8 +395,8 @@ function isBetterBeatMultiplier(a,b,mode){
  * そのマイピッチの時の「選び方の帯」(この速さの間で鳴らしたい、という幅)を返します。
  *
  * ① はいつも 0.7〜1.4倍(v282。v281 までは 0.8〜1.6倍)。
- * (v281)帯を使うのは ① だけになりました(旧②「行進へ揃える」の、マイピッチで動く帯は外した。
- *       新しい② は帯を使わない)。引数の pitch・mode は、帯がマイピッチで動く選び方を足す時のために残しています。
+ * 帯を使うのは ① だけです(OFF は帯を通らない)。引数の pitch・mode は、帯がマイピッチで動く選び方を足す時のために残しています
+ * (v275〜v280 の旧②「行進へ揃える」は、マイピッチで動く帯だった)。
  *
  * @return {{low:number, high:number}} low 以上・high 未満
  */
@@ -881,9 +843,10 @@ function forgetDeckBeatMultiplier(deck){
  *
  * js/pitch.js の applyTempo(速さを変えるたびに通る)から呼ばれます。
  *
- *     🕺 で、今の曲の倍率を決めた時   ノリRunBPM 170 ×2(×1 の時は「×2」を出さない)
- *     それ以外(メインメニュー)        再生ピッチ 170(今までどおり)
- *     (v281 までは、🕺 でも OFF で決めた曲は「再生ピッチ」。v282 で OFF を外したので、🕺 ではいつも「ノリRunBPM」)
+ *     🕺 で、今の曲の倍率を ① で決めた時   ノリRunBPM 170 ×2(×1 の時は「×2」を出さない)
+ *     🕺 で、今の曲を OFF で決めた時       再生ピッチ 170(v317。倍率を使っていないことが見て分かるように。v281 までと同じ)
+ *     それ以外(メインメニュー)            再生ピッチ 170(今までどおり)
+ *     (v282〜v316 は OFF が無かったので、🕺 ではいつも「ノリRunBPM」だった)
  *
  * 数字は、どちらも走るテンポ(= マイピッチ)です(竹弘 2026-11-15「走るテンポで行こう」)。
  * ⚠️ 設定を切り替えても、今の曲は決めた時の設定のまま表示します(次の曲から効くのと同じ)。
@@ -897,8 +860,11 @@ function refreshBeatMultiplierDisplay(){
 
     const memo = getDeckBeatMultiplierMemo(audioPlayer);
 
-    // 控えがある = 🕺 で曲が載っている(getDeckBeatMultiplierMemo は 🕺 の外・曲が無い時に null を返す)
-    const isNoriRunBpm = !!memo;
+    /*
+    控えがある = 🕺 で曲が載っている(getDeckBeatMultiplierMemo は 🕺 の外・曲が無い時に null を返す)。
+    (v317)ただし OFF で決めた曲は「再生ピッチ」のまま(倍率を使っていない = 今までどおりの鳴らし方なので)。
+    */
+    const isNoriRunBpm = !!memo && memo.answer.mode !== BEAT_MULTIPLIER_MODE_OFF;
 
     labelEl.textContent = isNoriRunBpm ? "ノリRunBPM" : "再生ピッチ";
 
@@ -954,372 +920,13 @@ function refreshBeatMultiplierDisplay(){
 
 
 // ==========================================================
-// 3-3. ② の作り直し:選べるマイピッチの範囲(v295 段1。今は表示だけ)
+// (3-3. の節は v317 で外した)
 // ==========================================================
 /*
-============================================================
-【竹弘の案(2026-11-23)】
-    「②のモードでは、①の条件(0.7～1.4倍)ベースに拍倍率固定で指定できない範囲をグレーアウト可能でしょうか。
-      遅い曲と早い曲が共存している場合、マイピッチで設定できる範囲が狭まってしまいますが、それありきのモードとしたいです。
-      このモードを設定した時は、マイピッチを範囲内に強制移動し設定範囲外をグレーアウトさせたいです。
-      ②のモードから①のモードに変更した際は、グレーアウトを解除します」
-    「②は希望ピッチが範囲に入っている人には欲しい機能」「メインは①の機能」
-
-【考え方】
-    ① は「いまのマイピッチで 0.7〜1.4倍に入る倍率」を曲ごとに選ぶ。0.7〜1.4 はちょうど2倍の幅なので、
-    どのマイピッチでも、どの曲にも倍率がちょうど1つ決まる。ただしマイピッチを動かすと、ある曲の 0.7倍・1.4倍の所
-    (= 境目。「元ピッチ × 倍率 × 0.7」)をまたいだ瞬間に、その曲の倍率が変わる(次にその曲が鳴る時、速さが半分や倍に跳ぶ)。
-
-    → 一覧のどの曲の境目もまたがない範囲(= 境目と境目の間のすき間)の中だけでマイピッチを動かせば、どの曲も倍率が変わらない。
-      これが ② の「選べるマイピッチの範囲」。範囲の中では、どの曲も ① と同じ倍率・0.7〜1.4倍で鳴る。
-      曲が多いほど境目が増えて、すき間は狭くなる(のりの計算:74曲で いちばん広いすき間が 約8 BPM。2026-11-23)
-
-【どのすき間を選ぶか = 案C(竹弘が決めた 2026-11-23)】
-    案A いちばん広いすき間 / 案B 今のマイピッチがあるすき間 / 案C 「ある程度広い」すき間のうち、今のマイピッチにいちばん近い所
-    「ある程度広い」= いちばん広いすき間の半分以上の幅(SMOOTH_WINDOW_NEAR_SHARE)。今のマイピッチがもうその中にあれば動かない。
-    ⚠️ この「半分」が良いかは、段1 の表示を見て竹弘が決める
-
-【範囲の外側の決まり】
-    ・マイピッチの範囲 100〜250(BEAT_MULTIPLIER_PITCH_MIN / _MAX)の中だけ
-    ・倍率は ×¼〜×4 なので、1曲が 0.7〜1.4倍で走れるのは「元ピッチ × 0.175」〜「元ピッチ × 5.6」まで。
-      これより外は、その曲がどの倍率でも 0.7〜1.4倍に入らない(① は安全装置 0.5〜2.0倍の内側で選ぶ)ので、範囲から外す。
-      例:あの日の約束(元ピッチ 39)は 39 × 5.6 = 218 までなので、範囲の上の端は 218 になる
-    ・100〜250 のどこでも 0.7〜1.4倍に入らない曲(元ピッチ 17.9 以下・1429 以上)は、数えない(① と同じく安全装置で鳴らす)
-
-【一覧の曲】🕺ノリノリRun の一覧と同じ:ノリ注入済み(js/tap.js の hasSavedTapResult)で、除外していない曲。
-    ⚠️ プレイリスト(⑭)ができたら、そのプレイリストの曲に変わる(竹弘「プレイリストを選択して表示の際は、曲が絞られるので、幅は広がる」)
-
-【段の予定】(竹弘が決めた順番 2026-11-23:② 段1 → ⑭ プレイリスト → ② 段2 → みんなの拍の物差し → ⑮ → デコアイコン)
-    段1(v295・ここ)範囲を計算して、⚙️ 👣 の ② の下と 🐛 に出すだけ。鳴り方・定規は何も変えない
-    段2(プレイリストの後)② の時は定規の範囲の外をグレーにして止める(js/pitch.js の getRulerBpmRange に足す)・
-         ② にした時・🕺 に入った時にマイピッチを範囲の中へ動かす・② の倍率は ① と同じ決め方にする(範囲の中なら同じ答え)
-
-⚠️ ここの関数は「計算するだけ」。画面・DB・デッキ・マイピッチには何も触らない(refreshSmoothPitchWindowNote だけが画面の1行を書く)。
-============================================================
+v295〜v316 はここに「② の作り直し:選べるマイピッチの範囲(段1。表示だけ)」の節があった
+(listSmoothWindowTrackIds・findSmoothPitchCells・decideSmoothPitchWindow・refreshSmoothPitchWindowNote ほか)。
+竹弘「②は不要で」(2026-12-06)で ② ごと外した。計算の中身は git の v316 までのこのファイルに残っている。
 */
-
-// 案C の「ある程度広い」= いちばん広いすき間の何割以上か(竹弘と決めた案C の中身。段1 の表示を見て見直す)
-const SMOOTH_WINDOW_NEAR_SHARE = 0.5;
-
-/**
- * ② の範囲を計算する曲の ID を返します(🕺ノリノリRun の一覧と同じ曲)。(v295)
- *
- * js/queue.js の getPlayOrderList(🕺 の時)と同じ「ノリ注入済み」に、除外していない曲を重ねます。
- * currentOrderList はメインメニューでも 🕺 でも全曲なので、どちらの画面から開いても同じ答えになります。
- *
- * @return {string[]}
- */
-function listSmoothWindowTrackIds(){
-
-    if(typeof currentOrderList === "undefined" || !Array.isArray(currentOrderList)){ return []; }
-
-    return currentOrderList.filter(function(trackId){
-
-        const track = libraryMap[trackId];
-
-        return !!track && hasSavedTapResult(track) && !isExcluded(track);
-
-    });
-
-}
-
-/**
- * 元ピッチの並びから、「どの曲も倍率が変わらないマイピッチのすき間」を全部返します。(v295)
- *
- * @param  {number[]} bases - 一覧の曲の元ピッチ
- * @return {{cells:{low:number,high:number}[], usedCount:number, ignoredCount:number,
- *           rangeLow:number, rangeHigh:number}}
- *           cells        … すき間(低い順)。どれも「この中なら、どの曲も倍率が変わらない」
- *           usedCount    … 数えた曲の数 / ignoredCount … 100〜250 のどこでも 0.7〜1.4倍に入らないので数えなかった曲の数
- *           rangeLow / rangeHigh … 全部の曲が 0.7〜1.4倍で走れる範囲(すき間はこの中)
- */
-function findSmoothPitchCells(bases){
-
-    const lowLimit = BEAT_MULTIPLIER_PITCH_MIN;
-    const highLimit = BEAT_MULTIPLIER_PITCH_MAX;
-
-    // 倍率の端(×¼・×4)で走れる範囲:元ピッチ × ¼ × 0.7 〜 元ピッチ × 4 × 1.4
-    const smallest = Math.min.apply(null,BEAT_MULTIPLIER_CHOICES);
-    const largest = Math.max.apply(null,BEAT_MULTIPLIER_CHOICES);
-
-    let rangeLow = lowLimit;
-    let rangeHigh = highLimit;
-
-    const used = [];
-    let ignoredCount = 0;
-
-    bases.forEach(function(base){
-
-        if(!(base > 0)){ base = BPM_FALLBACK; }
-
-        const reachLow = base * smallest * BEAT_MULTIPLIER_NEAR_RATE_MIN;
-        const reachHigh = base * largest * BEAT_MULTIPLIER_NEAR_RATE_MAX;
-
-        // 100〜250 のどこでも 0.7〜1.4倍に入らない曲は数えない
-        if(reachHigh <= lowLimit || reachLow >= highLimit){ ignoredCount++; return; }
-
-        rangeLow = Math.max(rangeLow,reachLow);
-        rangeHigh = Math.min(rangeHigh,reachHigh);
-
-        used.push(base);
-
-    });
-
-    if(rangeLow >= rangeHigh - BEAT_MULTIPLIER_EPSILON){
-
-        return { cells:[], usedCount:used.length, ignoredCount:ignoredCount, rangeLow:rangeLow, rangeHigh:rangeHigh };
-
-    }
-
-    /*
-    境目を集めます。曲ごと・倍率ごとの「元ピッチ × 倍率 × 0.7」(= その倍率の帯の下の端。1つ下の倍率の帯の上の端と同じ所)。
-    範囲の中にある境目だけを使い、範囲の両端も加えて、小さい順に並べます。
-    */
-    const edges = [rangeLow,rangeHigh];
-
-    used.forEach(function(base){
-
-        BEAT_MULTIPLIER_CHOICES.forEach(function(multiplier){
-
-            const edge = base * multiplier * BEAT_MULTIPLIER_NEAR_RATE_MIN;
-
-            if(edge > rangeLow + BEAT_MULTIPLIER_EPSILON && edge < rangeHigh - BEAT_MULTIPLIER_EPSILON){ edges.push(edge); }
-
-        });
-
-    });
-
-    // sort に「引き算」を渡すと、数の小さい順に並びます(渡さないと文字の順になって 100 が 99 より前に来る)
-    edges.sort(function(a,b){ return a - b; });
-
-    const cells = [];
-
-    for(let i = 0; i < edges.length - 1; i++){
-
-        // 同じ元ピッチの曲が何曲もあると、同じ境目が並ぶ。幅0のすき間は作らない
-        if(edges[i + 1] - edges[i] > BEAT_MULTIPLIER_EPSILON){ cells.push({ low:edges[i], high:edges[i + 1] }); }
-
-    }
-
-    return { cells:cells, usedCount:used.length, ignoredCount:ignoredCount, rangeLow:rangeLow, rangeHigh:rangeHigh };
-
-}
-
-/**
- * 案A・案B・案C の範囲と、案C にした時のマイピッチの行き先を決めます。(v295)
- *
- * @param  {number[]} bases - 一覧の曲の元ピッチ
- * @param  {number}   pitch - 今のマイピッチ
- * @return {{found:boolean, widest:Object|null, around:Object|null, chosen:Object|null, movedPitch:number,
- *           usedCount:number, ignoredCount:number, cellCount:number}}
- *           widest … 案A(いちばん広いすき間)/ around … 案B(今のマイピッチがあるすき間。範囲の外なら null)/
- *           chosen … 案C / movedPitch … 案C にした時のマイピッチ(中にあればそのまま、外なら近い方の端)
- */
-function decideSmoothPitchWindow(bases,pitch){
-
-    const found = findSmoothPitchCells(bases);
-
-    const result = {
-        found: found.cells.length > 0,
-        widest: null, around: null, chosen: null, movedPitch: pitch,
-        usedCount: found.usedCount, ignoredCount: found.ignoredCount, cellCount: found.cells.length
-    };
-
-    if(!result.found){ return result; }
-
-    const width = function(cell){ return cell.high - cell.low; };
-
-    // 案A:いちばん広いすき間
-    found.cells.forEach(function(cell){ if(!result.widest || width(cell) > width(result.widest)){ result.widest = cell; } });
-
-    // 案B:今のマイピッチがあるすき間
-    found.cells.forEach(function(cell){ if(!result.around && pitch >= cell.low && pitch <= cell.high){ result.around = cell; } });
-
-    // 案C:いちばん広いすき間の半分以上の幅があるすき間のうち、今のマイピッチにいちばん近い所(同じ近さなら広い方)
-    const need = width(result.widest) * SMOOTH_WINDOW_NEAR_SHARE;
-
-    const distance = function(cell){
-        if(pitch < cell.low){ return cell.low - pitch; }
-        if(pitch > cell.high){ return pitch - cell.high; }
-        return 0;
-    };
-
-    found.cells.forEach(function(cell){
-
-        if(width(cell) < need - BEAT_MULTIPLIER_EPSILON){ return; }
-
-        if(!result.chosen ||
-           distance(cell) < distance(result.chosen) - BEAT_MULTIPLIER_EPSILON ||
-           (Math.abs(distance(cell) - distance(result.chosen)) <= BEAT_MULTIPLIER_EPSILON && width(cell) > width(result.chosen))){
-
-            result.chosen = cell;
-
-        }
-
-    });
-
-    // 案C にした時のマイピッチ:中にあればそのまま、外なら近い方の端
-    result.movedPitch = Math.min(Math.max(pitch,result.chosen.low),result.chosen.high);
-
-    return result;
-
-}
-
-/**
- * すき間を、定規で選べる数字の形にします(端を内側へ丸める)。(v295)
- *
- * 範囲の端は「どれかの曲がちょうど 0.7倍・1.4倍になる所」なので、整数に丸める時は内側へ(下の端は切り上げ・上の端は切り捨て)。
- * 整数が1つも入らないほど狭い時だけ、小数1けたで出します。
- *
- * @return {string} 例:「172〜179」「165.3〜165.9」
- */
-function formatSmoothPitchCell(cell){
-
-    const low = Math.ceil(cell.low - BEAT_MULTIPLIER_EPSILON);
-    const high = Math.floor(cell.high + BEAT_MULTIPLIER_EPSILON);
-
-    if(low <= high){ return low + "〜" + high; }
-
-    return (Math.ceil(cell.low * 10) / 10).toFixed(1) + "〜" + (Math.floor(cell.high * 10) / 10).toFixed(1);
-
-}
-
-/**
- * マイピッチを画面に出す形にします(小数1けた。整数ならそのまま)。(v295)
- *
- * ⚠️ 下の「5. 開発用調査ログ」の formatBeatMultiplierBpm と同じ形ですが、あちらは後で節ごと消してよい決まりなので、
- *    画面の文字に使うこちらは別に持ちます(消した時に ⚙️ 👣 の表示が壊れないように)。
- */
-function formatSmoothPitch(bpm){
-
-    const rounded = Math.round(bpm * 10) / 10;
-
-    return (rounded === Math.round(rounded)) ? String(Math.round(rounded)) : rounded.toFixed(1);
-
-}
-
-/**
- * ⚙️ 👣 の ② の下の1行と、🐛 の1行を書きます。(v295 段1)
- *
- * js/settings.js の refreshBeatMultiplierPanel(👣 の画面を開いた時・選び方を押した時)から呼ばれます。
- * マイピッチは、🕺 の間は今のマイピッチ(noriRunMyPitch)、メインメニューでは初期設定のマイピッチ(loadMyPitch)を使います
- * (竹弘「マイピッチの設定値から表示はできる」)。
- */
-async function refreshSmoothPitchWindowNote(){
-
-    const noteEl = document.getElementById("beat-multiplier-smooth-range");
-
-    try{
-
-        const pitch = isNoriRunMode ? noriRunMyPitch : await loadMyPitch();
-
-        const trackIds = listSmoothWindowTrackIds();
-
-        const bases = trackIds.map(function(trackId){ return getEffectiveBaseBpm(libraryMap[trackId]); });
-
-        const win = decideSmoothPitchWindow(bases,pitch);
-
-        const pitchText = formatSmoothPitch(pitch);
-
-        let chunks;
-
-        if(trackIds.length === 0){
-
-            chunks = ["ノリ注入済みの曲が", "まだありません。"];
-
-        }
-        else if(!win.found){
-
-            chunks = ["今の一覧(" + trackIds.length + "曲)では、", "どのマイピッチでも", "倍率が変わる曲があります。"];
-
-        }
-        else{
-
-            const moved = Math.abs(win.movedPitch - pitch) > BEAT_MULTIPLIER_EPSILON;
-
-            chunks = [
-                "今の一覧(" + trackIds.length + "曲)・", "マイピッチ " + pitchText + " なら、",
-                "マイピッチ " + formatSmoothPitchCell(win.chosen) + " の間で", "選べます",
-                moved ? "(" + pitchText + " → " + formatSmoothPitch(win.movedPitch) + " へ動きます)" : "(" + pitchText + " のまま)"
-            ];
-
-        }
-
-        if(noteEl){
-
-            // 意味の塊ごとに span で包みます(c014.html の .text-chunk。塊の途中で折れない)
-            noteEl.textContent = "";
-
-            const head = document.createElement("span");
-            head.className = "text-chunk";
-            head.textContent = "(段1・表示だけ)";
-            noteEl.appendChild(head);
-
-            chunks.forEach(function(text){
-
-                const span = document.createElement("span");
-                span.className = "text-chunk";
-                span.textContent = text;
-                noteEl.appendChild(span);
-
-            });
-
-        }
-
-        logSmoothPitchWindow(trackIds.length,pitch,win,bases);
-
-    }
-    catch(error){
-
-        console.error("② の範囲を計算できませんでした :",error.name,error.message);
-
-        if(noteEl){ noteEl.textContent = ""; }
-
-    }
-
-}
-
-/**
- * 🐛 に、案A・案B・案C の範囲と、案C の範囲での倍率の内訳を1行で出します。(v295 段1)
- * ⚠️ 段1 の確かめ用のログ。段2 で ② の動きを作ったら、ふつうのログ(マイピッチを動かした時など)に置き換える
- */
-function logSmoothPitchWindow(songCount,pitch,win,bases){
-
-    if(!win.found){
-
-        console.log("② の範囲(段1・表示だけ) : 一覧 " + songCount + "曲(数えた " + win.usedCount + "曲・数えない " + win.ignoredCount + "曲)では、どのマイピッチでも倍率が変わる曲があります");
-
-        return;
-
-    }
-
-    const w = function(cell){ return (cell.high - cell.low).toFixed(1); };
-
-    // 案C の範囲のまん中のマイピッチで、曲ごとの倍率を数えます(範囲の中ならどこでも同じ答え)
-    const middle = Math.sqrt(win.chosen.low * win.chosen.high);
-    const counts = {};
-
-    bases.forEach(function(base){
-
-        const answer = decideBeatMultiplier(base,middle,middle,BEAT_MULTIPLIER_MODE_NEAR);
-        const key = formatBeatMultiplier(answer.multiplier);
-
-        counts[key] = (counts[key] || 0) + 1;
-
-    });
-
-    const countText = Object.keys(counts).map(function(key){ return key + " " + counts[key] + "曲"; }).join("・");
-
-    console.log(
-        "② の範囲(段1・表示だけ) : 一覧 " + songCount + "曲(数えた " + win.usedCount + "曲・数えない " + win.ignoredCount + "曲・すき間 " + win.cellCount + "か所)" +
-        " / マイピッチ " + formatSmoothPitch(pitch) +
-        " / 案C " + formatSmoothPitchCell(win.chosen) + "(幅 " + w(win.chosen) + ")→ マイピッチ " + formatSmoothPitch(win.movedPitch) +
-        " / 案A いちばん広い所 " + formatSmoothPitchCell(win.widest) + "(幅 " + w(win.widest) + ")" +
-        " / 案B 今のマイピッチの所 " + (win.around ? formatSmoothPitchCell(win.around) + "(幅 " + w(win.around) + ")" : "なし(範囲の外)") +
-        " / 案C での倍率 " + countText
-    );
-
-}
 
 
 // ==========================================================
@@ -1331,15 +938,19 @@ function logSmoothPitchWindow(songCount,pitch,win,bases){
  *
  * 設定画面(js/settings.js の 👣 拍倍率)のボタンから呼ばれます。
  *
- * ⚠️ 切り替えは「次の曲から」効きます(段2・v276〜)。倍率は曲の頭で決めて曲の間は変えないので、
- *    今鳴っている曲は、決めた時の設定のまま鳴り続けます(上の deckBeatMultiplierMemos)。
+ * (v317)切り替えは、すぐ今の曲に効きます(下の applyBeatMultiplierModeNow)。
+ *    v276〜v316 は「次の曲から」でした(倍率は曲の頭で決めて曲の間は変えない、の決まりに合わせていた)。
+ *    竹弘(2026-12-06):「切り替えが次の曲からとなるメリットってなんだっけ? 設定変更したらすぐ設定でもよいような気がして」
+ *    「結局設定が変わったかどうか、他の曲を再生してから元曲を再生し直したり…押し直して設定を有効にすることが多かった」。
+ *    ⚠️ 曲の間は変えない決まりは、定規を動かした時(マイピッチ)のためのもので、そのまま残っています。
+ *       設定の切り替えは竹弘が自分で選ぶ操作なので、すぐ速さが変わってよい、という考え方です。
  *
- * @param {string} mode - BEAT_MULTIPLIER_MODE_NEAR / _SMOOTH
+ * @param {string} mode - BEAT_MULTIPLIER_MODE_NEAR / _OFF(v317)
  */
 async function setBeatMultiplierMode(mode){
 
     /*
-    知らない値が来たら、① に倒します(v282。v281 までは OFF に倒していた)。
+    知らない値が来たら、① に倒します(v282。v281 までは OFF に倒していた。v317 で OFF を戻した後も ① に倒す)。
     保存してある値が将来の版と食い違った時に、鳴り方がおかしくならないようにするための関門です
     (ノリノリアシストの音色の setMetronomeSound と同じ守り方)。
     */
@@ -1351,10 +962,10 @@ async function setBeatMultiplierMode(mode){
 
     beatMultiplierMode = mode;
 
-    console.log("拍倍率 :",describeBeatMultiplierMode(beatMultiplierMode),"(次の曲から効きます)");
+    console.log("拍倍率 :",describeBeatMultiplierMode(beatMultiplierMode));
 
-    // 【開発用調査ログ】(v276)今の曲がどの倍率のままかを 🐛 に出します(下の 5. の節)
-    logBeatMultiplierOnModeChange();
+    // (v317)すぐ今の曲に効かせます(曲を繋いでいる間・同期モードの間は、終わってから。下の applyBeatMultiplierModeNow)
+    applyBeatMultiplierModeNow();
 
     try{
 
@@ -1366,6 +977,147 @@ async function setBeatMultiplierMode(mode){
         console.error("拍倍率の設定の保存に失敗 :",error.name,error.message);
 
     }
+
+}
+
+/*
+(v317)すぐ効かせられない間(曲を繋いでいる間・同期モードの間)に、終わったかを確かめ直す間隔と、その見張りの番号。
+*/
+const BEAT_MULTIPLIER_APPLY_RETRY_MS = 1000;
+let beatMultiplierApplyTimerId = 0;
+
+/**
+ * 設定を切り替えた時に、今の曲にすぐ効かせます(v317)。
+ *
+ * 【すること】今までの控え(曲ごとに決めた倍率)を全部使わなくして(startBeatMultiplierSession)、
+ *     今のマイピッチを鳴っている曲に当て直します(js/norirun.js の applyNoriRunPitch)。当て直す途中で、
+ *     今の曲の倍率が新しい設定で決まり(🐛 に「👣 拍倍率 …」の1行)、速さと上半分の表示が変わります。
+ *     ノリノリアシストのカチッは、拍の数え方が変わるので数え直します(js/metronome.js の clearScheduledClicks)。
+ *
+ * 【すぐ効かせない時】(findBeatMultiplierApplyBlockReason)
+ *     曲を繋いでいる間 … 繋ぐ位置(×½ は2拍ごと)や後続曲の速さが途中で変わり、繋ぎが崩れるため
+ *     同期モードの間   … 自分だけ速さが変わって、みんなとずれるため
+ *     → 1秒おきに確かめ直し、終わったらすぐ効かせます(その間に始まる次の曲は、新しい設定で決まる)。
+ *       🕺 から出たら確かめ直しをやめます(次に 🕺 へ入った時に、新しい設定で決まるため)。
+ *
+ * 【当て直さない時】今の曲が、もう今の設定で決まっている時(isDeckDecidedInCurrentMode)。
+ *     待っている間に繋いだ次の曲・選ばれているボタンをもう一度押した時です。当て直すと、曲の途中で定規を
+ *     動かしていた場合に倍率が決め直され、速さが半分や2倍へ跳ぶことがあるため(曲の間は変えない決まり)。
+ *
+ * メインメニューでは何もしません(メインメニューは倍率を使わない)。
+ *
+ * @param {boolean} [isRetry] - 1秒おきの確かめ直しから呼ばれた時 true(🐛 の行を毎秒出さないため)
+ */
+function applyBeatMultiplierModeNow(isRetry){
+
+    // 前の確かめ直しが残っていたら止めます(続けて切り替えた時に、2つ動かないように)
+    if(beatMultiplierApplyTimerId){ clearTimeout(beatMultiplierApplyTimerId); beatMultiplierApplyTimerId = 0; }
+
+    if(!isNoriRunMode){ return; }
+
+    const why = findBeatMultiplierApplyBlockReason();
+
+    if(why){
+
+        // 🐛 に出すのは、竹弘が切り替えた時の1回だけ(繋ぐ間は 20秒ほど続くので、毎秒出すとログが埋まる)
+        if(!isRetry){
+
+            console.log("拍倍率 : " + why + "なので、終わってから今の曲に効かせます");
+
+            // 【開発用調査ログ】(v276)今の曲がどの倍率のままかを 🐛 に出します(下の 5. の節)
+            logBeatMultiplierOnModeChange();
+
+        }
+
+        beatMultiplierApplyTimerId = setTimeout(function(){
+            beatMultiplierApplyTimerId = 0;
+            applyBeatMultiplierModeNow(true);
+        },BEAT_MULTIPLIER_APPLY_RETRY_MS);
+
+        return;
+
+    }
+
+    if(isDeckDecidedInCurrentMode(audioPlayer)){
+
+        if(isRetry){ console.log("拍倍率 : 今の曲は、待っている間にもう新しい設定で決まっていました(当て直しません)"); }
+
+        return;
+
+    }
+
+    const before = deckBeatMultiplierMemos.get(audioPlayer);
+
+    startBeatMultiplierSession();
+
+    // typeof で確かめるのは、js/norirun.js・js/metronome.js を読まない検証ページでも止まらないため
+    if(typeof applyNoriRunPitch === "function"){ applyNoriRunPitch(); }
+
+    if(typeof clearScheduledClicks === "function"){ clearScheduledClicks(); }
+
+    const after = deckBeatMultiplierMemos.get(audioPlayer);
+
+    if(before || after){
+        console.log(
+            "拍倍率 : すぐ今の曲に効かせました(" +
+            (before ? formatBeatMultiplier(before.multiplier) : "なし") + " → " +
+            (after ? formatBeatMultiplier(after.multiplier) : "なし") + ")"
+        );
+    }
+
+}
+
+/**
+ * そのデッキの曲が、もう今の設定で決まっているか(v317)。
+ *
+ * 控えがあり、今載っている曲・今の元ピッチ・今の回(session)のもので、しかも今の設定で決めた時だけ true。
+ * ⚠️ getDeckBeatMultiplierMemo は使いません(あちらは無い時にここで決めてしまうので、いつも true になる)。
+ *
+ * @param  {HTMLAudioElement} deck
+ * @return {boolean}
+ */
+function isDeckDecidedInCurrentMode(deck){
+
+    const memo = deckBeatMultiplierMemos.get(deck);
+    const track = getDeckTrack(deck);
+
+    return !!(memo && track &&
+              memo.trackId === track.track_id &&
+              memo.baseBpm === getEffectiveBaseBpm(track) &&
+              memo.session === beatMultiplierSession &&
+              memo.answer.mode === beatMultiplierMode);
+
+}
+
+/**
+ * 今の曲にすぐ効かせられない理由を、文字で返します(v317)。効かせてよい時は ""。
+ *
+ * ほかのファイルの名前(connectState・isPreRolling・isConnectSilence は js/connect.js、syncState は js/sync.js、
+ * deckGains は js/deck.js)は、typeof で確かめてから使います(検証ページでも止まらないため)。
+ *
+ * @return {string}
+ */
+function findBeatMultiplierApplyBlockReason(){
+
+    if(typeof syncState !== "undefined" && syncState && syncState.running){ return "同期モードの間"; }
+
+    // 🎬 頭出し接続の無音の間も connectState があるので、先に見分けます(下の助走と言葉を分けるため)
+    if(typeof isConnectSilence === "function" && isConnectSilence()){ return "曲と曲の間の無音の間"; }
+
+    if((typeof connectState !== "undefined" && connectState) || (typeof isPreRolling !== "undefined" && isPreRolling)){
+        return "曲を繋ぐ準備(助走)の間";
+    }
+
+    /*
+    繋いだ後の重ねている間(クロスフェード)。もう1枚のデッキが鳴っていて、音量が 0 より大きい間。
+    重ね終えた後の先行曲は、音量0で最後まで鳴っているだけなので、待たない。
+    */
+    const otherDeck = (audioPlayer === deckAudioA) ? deckAudioB : deckAudioA;
+    const otherGain = (typeof deckGains !== "undefined") ? deckGains.get(otherDeck) : null;
+
+    if(!otherDeck.paused && (!otherGain || otherGain.gain.value > 0.001)){ return "曲を重ねている間"; }
+
+    return "";
 
 }
 
@@ -1381,31 +1133,17 @@ async function loadBeatMultiplierSetting(){
         const saved = await idbGet(STORE_SETTINGS,"beat_multiplier_mode");
 
         /*
-        (v281)旧②「いったん行進の範囲へ揃える」("march")が保存されていたら、新しい②「なるべくなめらかに」として
-        読み、新しい値で保存し直します(竹弘と決めた 2026-11-15「今の②を新②に変えましょう」)。
+        (v317)② が保存されていたら、① として読み、① で保存し直します(竹弘「②は不要で」2026-12-06)。
+            "smooth" … v281〜v316 の② なるべくなめらかに
+            "march"  … v275〜v280 の②「いったん行進の範囲へ揃える」(v281〜v316 は "smooth" に読み替えていた)
         保存し直すのは、次からこの読み替えを通らずに済むようにするため。1回だけ起きます。
+        (v282〜v316 は、ここで "off" を ① に読み替えていた。v317 で OFF を戻したので "off" はそのまま受け入れる)
         */
-        if(saved === BEAT_MULTIPLIER_MODE_OLD_MARCH){
-
-            beatMultiplierMode = BEAT_MULTIPLIER_MODE_SMOOTH;
-
-            console.log("拍倍率 : 前の②(いったん行進の範囲へ揃える)の設定を、② なるべくなめらかに として読みました");
-
-            await idbPut(STORE_SETTINGS,beatMultiplierMode,"beat_multiplier_mode");
-
-            return;
-
-        }
-
-        /*
-        (v282)OFF("off")が保存されていたら、① として読み、① で保存し直します
-        (竹弘と決めた 2026-11-23「まずOFFは削除とします」。上の "march" と同じ形。1回だけ起きます)。
-        */
-        if(saved === BEAT_MULTIPLIER_MODE_OLD_OFF){
+        if(saved === BEAT_MULTIPLIER_MODE_OLD_SMOOTH || saved === BEAT_MULTIPLIER_MODE_OLD_MARCH){
 
             beatMultiplierMode = BEAT_MULTIPLIER_MODE_NEAR;
 
-            console.log("拍倍率 : OFF はもう無いので、① なるべく1倍の近く として読みました");
+            console.log("拍倍率 : ② はもう無いので、① なるべく1倍の近く として読みました");
 
             await idbPut(STORE_SETTINGS,beatMultiplierMode,"beat_multiplier_mode");
 
@@ -1435,16 +1173,16 @@ async function loadBeatMultiplierSetting(){
 function isKnownBeatMultiplierMode(mode){
 
     return mode === BEAT_MULTIPLIER_MODE_NEAR ||
-           mode === BEAT_MULTIPLIER_MODE_SMOOTH;
+           mode === BEAT_MULTIPLIER_MODE_OFF;
 
 }
 
 // 設定の呼び名(ログ用)。画面の文字は c014.html の #beat-multiplier-panel にあります
 function describeBeatMultiplierMode(mode){
 
-    if(mode === BEAT_MULTIPLIER_MODE_SMOOTH){ return "② なるべくなめらかに"; }
+    if(mode === BEAT_MULTIPLIER_MODE_OFF){ return "OFF(倍率を使わない)"; }
 
-    // (v282)② 以外は ①(decideBeatMultiplier と同じ読み方。v281 までは「OFF(今までどおり)」があった)
+    // OFF 以外は ①(decideBeatMultiplier と同じ読み方)
     return "① なるべく1倍の近く";
 
 }
@@ -1457,13 +1195,13 @@ function describeBeatMultiplierMode(mode){
 段1(v275)で、決め方が竹弘の曲で正しいことを確かめた(実機 OK)。段2(v276)からは、
 **倍率を決めた瞬間**(曲をデッキに載せた後、最初に聞かれた時)に1行出します。
 次の曲なら、助走を始める時に出ます。決めた設定の答えを先に、もう1つの設定ならどうなるかを
-[ ] の中に出すので、①・② をその場で見比べられます(v282 で OFF を外した。v281 までは [ ] に2つ)。
+[ ] の中に出すので、①・OFF をその場で見比べられます(v317。v282〜v316 は ①・②)。
 
-    👣 拍倍率 デッキA(② なめらか)「曲名」: 元ピッチ 76 / マイピッチ 170 → ×2・1.12倍 [① なら ×2・1.12倍]
+    👣 拍倍率 デッキA(① 1倍の近く)「曲名」: 元ピッチ 76 / マイピッチ 170 → ×2・1.12倍 [OFF なら ×1・2.00倍で止まり 152]
 
 ⚠️ 本番リリース前に消してよいのは、この 5. の節と、次の3か所の呼び出しだけ
    (CLAUDE.md の「本番リリース前に削除するもの」):
-       setBeatMultiplierMode の logBeatMultiplierOnModeChange() の1行
+       applyBeatMultiplierModeNow の logBeatMultiplierOnModeChange() の1行(v316 までは setBeatMultiplierMode にあった)
        decideDeckBeatMultiplier の logBeatMultiplierDecision(…) の1行と、1曲ループの console.log
    上の 3.・3-2. の関数は本番の処理なので消さない。
 */
@@ -1481,7 +1219,7 @@ function logBeatMultiplierDecision(deck,track,memo){
     const pitch = answer.pitchLow;
 
     // もう1つの設定ならどうなるか(同じ元ピッチ・同じマイピッチで計算し直す)
-    const others = [BEAT_MULTIPLIER_MODE_NEAR,BEAT_MULTIPLIER_MODE_SMOOTH]
+    const others = [BEAT_MULTIPLIER_MODE_NEAR,BEAT_MULTIPLIER_MODE_OFF]
         .filter(function(mode){ return mode !== answer.mode; })
         .map(function(mode){
             const other = decideBeatMultiplier(answer.baseBpm,pitch,pitch,mode);
@@ -1515,6 +1253,7 @@ function logBeatMultiplierDecision(deck,track,memo){
 
 /**
  * 設定を切り替えた時に、今の曲はどの倍率のまま鳴るかを出します(🕺 で曲が載っている時だけ)。
+ * (v317)すぐ効かせられない時(曲を繋いでいる間・同期モードの間)だけ呼ばれます(applyBeatMultiplierModeNow)。
  */
 function logBeatMultiplierOnModeChange(){
 
@@ -1528,7 +1267,7 @@ function logBeatMultiplierOnModeChange(){
     console.log(
         "👣 拍倍率 : 今の曲「" + (track.title || "(曲名なし)").slice(0,24) + "」は " +
         formatBeatMultiplier(memo.multiplier) + "(" + getBeatMultiplierLogName(memo.answer.mode) +
-        " で決めた)のまま。" + getBeatMultiplierLogName(beatMultiplierMode) + " は次の曲から"
+        " で決めた)のまま。" + getBeatMultiplierLogName(beatMultiplierMode) + " は、待ち終わってから効かせます"
     );
 
 }
@@ -1538,7 +1277,7 @@ function logBeatMultiplierOnModeChange(){
  *
  * 安全装置で止まる時は「2.00倍で止まり 152」のように、実際に走るテンポも添えます
  * (元ピッチ × 倍率 × 止まった速さ)。
- * (v281 までは、OFF の答えだけ倍率を使わないので「×1・」を付けなかった)
+ * (v281 までは、OFF の答えだけ倍率を使わないので「×1・」を付けなかった。v317 で戻した OFF は、比べやすいよう「×1・」を付ける)
  */
 function describeBeatMultiplierAnswer(answer){
 
@@ -1596,19 +1335,19 @@ function describeBeatStrideConnect(track){
 
 }
 
-// 行の頭に出す、設定の短い名前(v282:② 以外は ①。v281 までは「OFF」もあった)
+// 行の頭に出す、設定の短い名前(v317:① と OFF。v282〜v316 は ① と ②)
 function getBeatMultiplierLogName(mode){
 
-    if(mode === BEAT_MULTIPLIER_MODE_SMOOTH){ return "② なめらか"; }
+    if(mode === BEAT_MULTIPLIER_MODE_OFF){ return "OFF"; }
 
     return "① 1倍の近く";
 
 }
 
-// [ ] の中に出す、設定のいちばん短い名前(v282:② 以外は ①)
+// [ ] の中に出す、設定のいちばん短い名前(v317:① と OFF)
 function getBeatMultiplierShortName(mode){
 
-    if(mode === BEAT_MULTIPLIER_MODE_SMOOTH){ return "②"; }
+    if(mode === BEAT_MULTIPLIER_MODE_OFF){ return "OFF"; }
 
     return "①";
 

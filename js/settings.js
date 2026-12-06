@@ -429,7 +429,7 @@ function closeConnectPanel(){
 /**
  * 選ばれている方のボタンに印を付け直します。
  *
- * data-beat-multiplier は "near" / "smooth"(v281。v280 までは "march"。v282 で "off" を外した)という文字で、js/beat-multiplier.js の
+ * data-beat-multiplier は "near" / "off"(v317。v282〜v316 は "near" / "smooth"、v281 までは "off" もあった)という文字で、js/beat-multiplier.js の
  * BEAT_MULTIPLIER_MODE_… と同じ値です。dataset では data-beat-multiplier が
  * beatMultiplier という名前で読めます(- の次の文字を大文字にする決まり)。
  */
@@ -449,11 +449,9 @@ function refreshBeatMultiplierPanel(){
     });
 
     /*
-    (v295)② の作り直しの段1:② の下に「今の一覧・マイピッチなら、◯〜◯ の間で選べます」を出します
-    (js/beat-multiplier.js の 3-3. の節。表示だけで、鳴り方は変わりません)。
-    typeof で確かめるのは、あちらが読み込めなかった時にも、この画面の印付けまで止まらないようにするため。
+    (v295〜v316 は、ここで ② の下に「選べるマイピッチの範囲」を出していた〔refreshSmoothPitchWindowNote〕。
+     v317 で ② ごと外した)
     */
-    if(typeof refreshSmoothPitchWindowNote === "function"){ refreshSmoothPitchWindowNote(); }
 
 }
 
