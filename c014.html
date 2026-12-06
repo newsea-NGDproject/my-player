@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v313)
+        ノリRun (v314)
         メインメニュー
 
     </title>
@@ -11747,11 +11747,20 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     (v312)新しい伸び縮みのスイッチ(開発用。下の script の説明)。見出しのボタンの列は幅がいっぱいなので、
     見出しの下に1行の帯で置きます。
     */
+    /*
+    (v314)音の出口のゆとりのスイッチ(開発用の実験)も、同じ帯に横に並べます。
+    縦に並べると帯が1行ぶん高くなり、ログを読む所(パネルは画面の高さの30%)が2行ぶん狭くなるため。
+    grid の 1fr 1fr は「同じ幅の2列」。flex:1 と違い、文字の長さで幅が変わらない(左右の端が揃う)。
+    文字は1行に収まる長さにしてあり、万一はみ出しても「…」で切って帯の高さは変えません(nowrap・ellipsis)。
+    */
     #debug-stretch-bar{
         padding:4px 10px 0;
+        display:grid; grid-template-columns:1fr 1fr; gap:4px;
     }
-    #debug-stretch-switch{
-        width:100%; margin-top:0; padding:4px 8px; font-size:0.75rem;
+    #debug-stretch-switch,
+    #debug-roomy-switch{
+        width:100%; min-width:0; margin-top:0; padding:4px 8px; font-size:0.75rem;
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     }
 
     /*
@@ -11804,7 +11813,11 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         </span>
     </div>
     <!-- (v312)新しい伸び縮みのスイッチ(開発用)。下の script の「新しい伸び縮みのスイッチ」の説明 -->
-    <div id="debug-stretch-bar"><button id="debug-stretch-switch">🎚️ 新しい伸び縮み</button></div>
+    <!-- (v314)音の出口のゆとりのスイッチ(開発用の実験)を横に並べた。下の script の「音の出口のゆとりのスイッチ」の説明 -->
+    <div id="debug-stretch-bar">
+        <button id="debug-stretch-switch">🎚️ 伸び縮み</button>
+        <button id="debug-roomy-switch">🛟 ゆとり</button>
+    </div>
     <div id="debug-log-body"></div>
 </div>
 <script>
@@ -11826,12 +11839,35 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         }).join(" ");
     }
 
+    /*
+    (v314)新しい行が来た時に、いちばん下へ送るかどうか。
+
+    竹弘の要望(2026-12-06):「ログを遡って確認していると、次の新しいログが定期的に記録された時に
+    スクロールが最下部にジャンプして、ログが読めない」(心拍は10秒おき、v313 からは1秒おきの見張りもある)。
+    v313 までは、行を足すたびに必ずいちばん下へ送っていました。
+    → いちばん下を見ている時だけ送り、上へ遡っている間は動かしません(よくあるチャットの画面と同じ形)。
+      いちばん下まで指で戻せば、また付いていきます。🐛を開いた時は、いつもいちばん下から始めます(下の setMinimized)。
+
+    LOG_FOLLOW_MARGIN_PX … 「いちばん下を見ている」とみなす幅(約2行)。指で少し上へ触れただけで止まらないように
+    */
+    const LOG_FOLLOW_MARGIN_PX = 40;
+    let logFollowBottom = true;
+
+    /*
+    scroll は、箱の中身が動いた時の知らせです(指で動かした時も、下の appendLine が送った時も来る)。
+    いちばん下からの距離 = 中身の高さ − 見えている所の上端 − 見えている高さ
+    */
+    logBody.addEventListener("scroll",function(){
+        logFollowBottom = (logBody.scrollHeight - logBody.scrollTop - logBody.clientHeight) < LOG_FOLLOW_MARGIN_PX;
+    });
+
     function appendLine(text,isError){
         const line = document.createElement("div");
         if(isError){ line.style.color = "#ff453a"; }
         line.textContent = text;
         logBody.appendChild(line);
-        logBody.scrollTop = logBody.scrollHeight;
+        // (v314)いちばん下を見ている時だけ送る(上の logFollowBottom の説明)
+        if(logFollowBottom){ logBody.scrollTop = logBody.scrollHeight; }
     }
 
     const originalConsoleLog = console.log;
@@ -12045,10 +12081,14 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         }
     }
 
+    /*
+    (v314)音の出口のゆとりのスイッチと横に並べたので、文字を短くしました(押した時の確かめに、くわしい説明が出ます)。
+    v313 までは「🎚️ 新しい伸び縮み : 使う(押すと「使わない」に)」
+    */
     function refreshStretchSwitch(){
         stretchSwitch.textContent = readStretchOff()
-            ? "🎚️ 新しい伸び縮み : 使わない(押すと「使う」に)"
-            : "🎚️ 新しい伸び縮み : 使う(押すと「使わない」に)";
+            ? "🎚️ 伸び縮み : 使わない"
+            : "🎚️ 伸び縮み : 使う";
     }
 
     stretchSwitch.onclick = function(){
@@ -12076,6 +12116,64 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     };
 
     refreshStretchSwitch();
+
+    /*
+    ---- (v314)音の出口のゆとりのスイッチ(開発用の実験)----
+
+    XPERIA で画面を消している時だけ、曲を重ねている間に音が乱れる件(v312〜v313)の実験です
+    (竹弘と決めた「案A」2026-12-06)。大きめにすると、Chrome が音を大きめの束で用意するようになり、
+    音を作る係が少し遅れても間に合いやすくなる見込み。くわしくは js/deck.js の DECK_OUTPUT_ROOMY_KEY の説明。
+
+    ⚠️ 効くのは次に起動した時から(音の出口は1回しか作らないため)。押した後に「今すぐ読み込み直す」も選べます。
+    ⚠️ 控えは localStorage の ROOMY_KEY。js/deck.js の DECK_OUTPUT_ROOMY_KEY と同じ名前にすること。"1" なら大きめ。
+    ⚠️ 大きめの間は、同期モードの Bluetooth の遅れが合わなくなる(測った時のゆとりのまま保存されているため)。
+    ⚠️ 本番リリース前に、この🐛のブロックごと消す(CLAUDE.md「本番リリース前に削除するもの」)。
+       その時、js/deck.js の isDeckOutputRoomy・DECK_OUTPUT_ROOMY_KEY・DECK_OUTPUT_ROOMY_SEC も、実験の結果に合わせて片付ける。
+    */
+    const ROOMY_KEY = "norirun_output_roomy";
+    const roomySwitch = document.getElementById("debug-roomy-switch");
+
+    function readRoomy(){
+        try{
+            return localStorage.getItem(ROOMY_KEY) === "1";
+        }
+        catch(error){
+            return false;
+        }
+    }
+
+    // 新しい伸び縮みのスイッチと横に並べるので、1行に収まる短い文字にしています
+    function refreshRoomySwitch(){
+        roomySwitch.textContent = readRoomy()
+            ? "🛟 ゆとり : 大きめ"
+            : "🛟 ゆとり : ふつう";
+    }
+
+    roomySwitch.onclick = function(){
+
+        const nextRoomy = !readRoomy();
+        const nextName = nextRoomy ? "大きめ" : "ふつう(今までどおり)";
+
+        try{
+            if(nextRoomy){ localStorage.setItem(ROOMY_KEY,"1"); }
+            else{ localStorage.removeItem(ROOMY_KEY); }
+        }
+        catch(error){
+            alert("切り替えられませんでした : " + (error && error.name));
+            return;
+        }
+
+        refreshRoomySwitch();
+
+        console.log("【開発用】音の出口のゆとり : 次の起動から「" + nextName + "」にしました");
+
+        if(confirm("次に起動した時から、音の出口のゆとりを「" + nextName + "」にします。\n今すぐ読み込み直しますか?(鳴っている曲は止まります)")){
+            location.reload();
+        }
+
+    };
+
+    refreshRoomySwitch();
 
     /*
     「コピー」ボタン(2026-08-22追加)。
@@ -12129,6 +12227,12 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             panel.classList.remove("minimized");
             toggleBtn.textContent = "▼";
             titleEl.textContent   = "開発用デバッグログ";
+            /*
+            (v314)開いた時は、いつもいちばん下から(v313 までと同じ見え方)。
+            たたむ前に上へ遡っていても、開いた後に足す「画面の状態」などの行で、いちばん下へ送ります。
+            */
+            logFollowBottom = true;
+            logBody.scrollTop = logBody.scrollHeight;
         }
     }
 
