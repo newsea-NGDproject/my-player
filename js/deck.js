@@ -689,49 +689,122 @@ const deckGains = new Map();
 let deckMasterGain = null;
 
 /*
----- (v314)【開発用の実験】音の出口のゆとり(🐛 のスイッチ)----
+---- 音の出口のゆとり(v314 で実験・v315 から「大きめ」が初めの設定)----
 
-竹弘の実機(v312〜v313):XPERIA で画面を消している時だけ、曲を重ねている間に音が乱れる
+竹弘の実機(v312〜v313):XPERIA で画面を消している時だけ、曲を重ねている間に音が乱れた
 (新しい伸び縮みの部品が2つとも計算する間。部品を使わなければ乱れない。画面を点けていれば乱れない)。
 v313 のログでは、その間だけ AudioContext の時計が 10秒で最大 0.93秒 先へ進んでいた
 (音を作る係が遅れ、Chrome が取り戻そうとして音の一部を捨てている形)。
 
 AudioContext を作る時に latencyHint(どれだけ先まで音を作っておくか = 音の出口のゆとり)を渡すと、
-Chrome は音を大きめの束で用意するようになり、音を作る係が少し遅れても間に合いやすくなります。
-画面を消した時に係の順番が回ってくるのが遅れることが原因なら、これで乱れが消えるはず、という実験です
-(竹弘と決めた「案A」2026-12-06)。
+Chrome は音を大きめの束で用意するようになり、音を作る係が少し遅れても間に合います。
+v314 の実験(竹弘と決めた「案A」)で、XPERIA の画面を消した接続 5回とも乱れが消えた
+(重ねている間の音の時計 9.98〜10.02秒。v313 は 10.43〜10.93秒)。
+→ v315 から全部の端末で「大きめ」を初めの設定にした(竹弘 OK 2026-12-06。端末ごとに分けると、
+  端末ごとに音の遅れ方が変わって分かりにくくなるため)。
 
-    ふつう(初めの設定)… 今までどおり、何も渡さない(= "interactive"。v313 までと同じ)
-    大きめ             … DECK_OUTPUT_ROOMY_SEC(0.1秒)を渡す
+    大きめ(初めの設定)… DECK_OUTPUT_ROOMY_SEC(0.1秒)を渡す
+    ふつう(🐛 で選べる)… 何も渡さない(= "interactive"。v313 までと同じ)。比べるためだけに残している
 
-⚠️ 大きめにすると、音が耳に届くまでが、ゆとりの分だけ遅れます。曲もカチッも同じ AudioContext から出るので、
+⚠️ 大きめでは、音が耳に届くまでが約0.1秒長くなります。曲もカチッも同じ AudioContext から出るので、
    2つの間はずれません(カチッが曲より遅れる・早まることはない)。
-   ⚠️ ただし同期モードの「Bluetooth の遅れ」は、測った時のゆとりのまま保存されています。大きめで同期モードを
-   使う時は測り直すこと(本番に入れる時は、自動で直す作りを考える)。
+   ⚠️ 同期モードの「Bluetooth の遅れ」は、測った時のゆとりのまま保存されています。ふつう ⇔ 大きめ を切り替えたら、
+   同期モードの ② で測り直すこと(v315 の時に、竹弘の端末は各1回 測り直す)。
+⚠️ 大きめでは、ログの「★接続の瞬間」の「先行曲・後続曲」の数字や、助走の追いかけ補正の始めのずれが大きく見える
+   (±30〜80ms・−60〜−100ms)。音を0.1秒の束で用意するので、曲の位置が粗く見えるため。2曲の間の「拍のズレ」は今までどおり。
 ⚠️ 効くのは次に起動した時から(AudioContext は1回しか作らないため)。控えは localStorage の DECK_OUTPUT_ROOMY_KEY
-   (c014.html の🐛のブロックの ROOMY_KEY と同じ名前にすること)。"1" なら大きめ。
-⚠️ 本番リリース前に:実験の結果で、ふつう・大きめのどちらかに決めて、スイッチ(この3つと c014.html の🐛のブロック)は消す
-   (CLAUDE.md「本番リリース前に削除するもの」)。
+   (c014.html の🐛のブロックの ROOMY_KEY と同じ名前にすること)。
+   (v315)"0" なら ふつう、それ以外(無い・v314 の "1")は大きめ。v314 では "1" が大きめ・無ければ ふつう だった
+⚠️ 本番リリース前に:🐛 のスイッチ(c014.html の🐛のブロック)と、この下の isDeckOutputRoomy・DECK_OUTPUT_ROOMY_KEY を消し、
+   ensureDeckAudioGraph は大きめ(latencyHint)だけで作る形にする(CLAUDE.md「本番リリース前に削除するもの」)。
 */
 const DECK_OUTPUT_ROOMY_KEY = "norirun_output_roomy";
 const DECK_OUTPUT_ROOMY_SEC = 0.1;
 
 /**
- * 🐛 のスイッチで「音の出口のゆとり」を大きめにしてあるか(v314。開発用の実験)。
+ * 「音の出口のゆとり」を大きめにするか(v314。v315 から初めの設定は大きめ)。
  *
+ * 🐛 のスイッチで「ふつう」にした時("0")だけ false。
  * localStorage は、使えない設定の端末では読むだけでエラーになることがあるので try で囲みます
- * (読めなければ、今までどおりの「ふつう」)。
+ * (読めなければ、初めの設定の「大きめ」)。
  *
  * @return {boolean}
  */
 function isDeckOutputRoomy(){
 
     try{
-        return localStorage.getItem(DECK_OUTPUT_ROOMY_KEY) === "1";
+        return localStorage.getItem(DECK_OUTPUT_ROOMY_KEY) !== "0";
     }
     catch(error){
-        return false;
+        return true;
     }
+
+}
+
+/*
+---- (v315)最初の1曲目の前に、音の出口を無音で動かしておく ----
+
+竹弘の実機(v314):1曲目の鳴り出しで「ジジジ」。どの試験のログでも、音の出口が動き出したばかりの
+約1.5秒の間に、音の出口のつまずきが出ていた(ふつうで 3〜4ms・大きめで 0.1秒ぶん)。
+動き出したばかりのスマホの音の出口は不安定なので、曲を鳴らす前に無音のまま動かしておき、
+そのつまずきを無音の間に済ませます(js/player.js の playTrack が、play() の直前に待つ)。
+
+AudioContext の currentTime は「動いていた秒数」(作ってから、止めていた間を除く)なので、
+これが DECK_OUTPUT_WARMUP_SEC を超えていれば、もう温まっています。2曲目からはとっくに超えているので待ちません。
+竹弘が止めて休ませた(suspend)後に起こした時も、currentTime は続きから数えるので待ちません。
+
+DECK_OUTPUT_WARMUP_MAX_MS … 待つ長さの上限。音の出口が動いていない(suspended のまま)時に、
+                             鳴らせないまま止まらないための保険(上限が来たら、そのまま鳴らす)
+*/
+const DECK_OUTPUT_WARMUP_SEC = 1.0;
+const DECK_OUTPUT_WARMUP_MAX_MS = 2000;
+
+/**
+ * 音の出口が DECK_OUTPUT_WARMUP_SEC 秒 動くまで待ちます(v315)。
+ *
+ * すでに温まっている時・音量回路が無い時は、すぐ終わります。
+ *
+ * @return {Promise<void>}
+ */
+function waitDeckOutputWarm(){
+
+    if(!deckAudioCtx || deckAudioCtx.currentTime >= DECK_OUTPUT_WARMUP_SEC){ return Promise.resolve(); }
+
+    const startMs = performance.now();
+    const startCtxSec = deckAudioCtx.currentTime;
+
+    return new Promise(function(resolve){
+
+        /*
+        残りの秒数だけ待ってから確かめ直します(音の時計は束ごとに進むので、少し余計に待つ)。
+        上限を過ぎたら、温まっていなくても進みます。
+        */
+        function check(){
+
+            const waitedMs = performance.now() - startMs;
+
+            if(deckAudioCtx.currentTime >= DECK_OUTPUT_WARMUP_SEC || waitedMs >= DECK_OUTPUT_WARMUP_MAX_MS){
+
+                console.log(
+                    "音の出口を温めました : 無音で " + Math.round(waitedMs) + "ms 待ってから鳴らします" +
+                    "(音の出口が動いた時間 " + startCtxSec.toFixed(2) + " → " + deckAudioCtx.currentTime.toFixed(2) + "秒" +
+                    (deckAudioCtx.currentTime >= DECK_OUTPUT_WARMUP_SEC ? "" : " / ⚠️ 上限まで待っても温まらなかった。音の出口 " + deckAudioCtx.state) + ")"
+                );
+
+                resolve();
+                return;
+
+            }
+
+            const restMs = (DECK_OUTPUT_WARMUP_SEC - deckAudioCtx.currentTime) * 1000;
+
+            setTimeout(check,Math.max(20,Math.min(restMs + 20,DECK_OUTPUT_WARMUP_MAX_MS - waitedMs)));
+
+        }
+
+        check();
+
+    });
 
 }
 
@@ -750,8 +823,8 @@ function ensureDeckAudioGraph(){
     try{
 
         /*
-        (v314)🐛 のスイッチで「音の出口のゆとり」を大きめにしてある時だけ、latencyHint を渡します
-        (上の DECK_OUTPUT_ROOMY_KEY の説明)。ふつうの時は、v313 までと同じく何も渡しません。
+        (v314)「音の出口のゆとり」が大きめの時は、latencyHint を渡します(上の DECK_OUTPUT_ROOMY_KEY の説明)。
+        (v315)大きめが初めの設定。🐛 のスイッチで「ふつう」にした時だけ、v313 までと同じく何も渡しません。
         { latencyHint: 0.1 } は「0.1秒ぶん先まで音を用意しておいてよい」という頼み方です
         (Chrome は端末に合わせて近い大きさに丸めます。実際の値は下のログの baseLatency)。
         */

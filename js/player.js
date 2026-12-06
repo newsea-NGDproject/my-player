@@ -357,6 +357,16 @@ async function playTrack(trackId){
             */
             if(typeof waitDeckStretchReady === "function"){ await waitDeckStretchReady(); }
 
+            /*
+            (v315)最初の1回だけ、音の出口(AudioContext)が動き出してから約1秒たつのを待ってから鳴らします
+            (js/deck.js の waitDeckOutputWarm。2曲目からは、とっくに1秒を過ぎているので待ちません)。
+            竹弘の実機(v314):音の出口が動き出したばかりの約1.5秒の間に、音の出口がつまずくことがあり、
+            1曲目の鳴り出しで「ジジジ」と聞こえた。そのつまずきを、曲を鳴らす前の無音の間に済ませるためです
+            (竹弘 OK 2026-12-06。v312 の「最初の1回だけ、鳴り出しを少し待たせてよい」の延長)。
+            ⚠️ 上の部品の用意を待っている間も、音の出口は動いているので、その分は重ねて数えられます。
+            */
+            if(typeof waitDeckOutputWarm === "function"){ await waitDeckOutputWarm(); }
+
             // 【開発用調査ログ】
             logDebugEvent("audioPlayer.play()呼び出し前 :" + track.file_name);
             await audioPlayer.play();
