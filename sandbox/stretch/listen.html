@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>追加4 試聴(段1)今の Chrome と Signalsmith の聴き比べ</title>
+<!--
+======================================================================
+  sandbox/stretch/listen.html(2026-12-06。追加4「低速再生の高音質化」の段1 = 試聴)
+
+  ★これは本番コードではありません。アプリ(c014.html)とは別の、聴き比べ専用のページです。
+
+  【何を比べるか】
+    同じ曲・同じ速さを、3つの鳴らし方で切り替えて聴く。
+      A 今のノリRun     … <audio> の音程維持(preservesPitch = true)。Chrome の WSOLA が伸び縮みさせる。
+                          1.0倍の近く(±4%くらい)で周期的な雑音・遅くするとにじむ(CLAUDE.md「Chrome・Android の決まり」14)
+      B Signalsmith     … <audio> は音程維持を切って(リサンプラー)速さを変え、上がった(下がった)音の高さだけを
+                          Signalsmith Stretch(MIT。sandbox/stretch/SignalsmithStretch.js)で −12 × log2(速さ) 半音 戻す。
+                          = CLAUDE.md の「追加4」に記録した のりの案(2026-12-06)
+      C 音程維持なし    … v310 で試した音(リサンプラーだけ)。声の高さが変わる。比べる時の参考
+    B の音の通り道:<audio> → MediaElementAudioSourceNode → Signalsmith(AudioWorklet)→ 音量 → スピーカー
+    (本番に入れる時も、js/deck.js の「音量つまみの手前」に1つはさむ同じ形になる見込み)
+
+  【分かっていること(sandbox/stretch/test-stretch-pipeline.html で のりが測った。PC)】
+    ・戻した音の高さのずれ:最大 +4 セント(440Hz が 441Hz になる程度)
+    ・部品の遅れ:標準 120ms・軽い 140ms。どの速さでも一定(±0.5ms)→ 本番ではカチッ・同期モードをこの分ずらせば済む
+    ・重さ(PC):標準で 1曲あたり実時間の約14%・軽いで約7%。クロスフェード中は2曲ぶん。⚠️ スマホは ⑤ で測る
+
+  【使い方】⚠️ ファイルをダブルクリックで開く(file://)と、B が使えない。Chrome の決まりで、file:// のページからは
+    部品(AudioWorklet)を読み込めない(「blob:null … failed to load」。2026-12-06 に のりが確かめた)。
+    PC では、のりが sandbox/tools/serve-local.ps1 でこの PC の中だけのサーバーを立てて、
+    http://localhost:8765/listen.html で開いてもらう(localhost は安全な場所として扱われるので動く)。
+    スマホで聴く時は、GitHub Pages に上げる(https なので動く。上げるかは竹弘と相談)。
+
+  【部品のライセンス】sandbox/stretch/SignalsmithStretch-LICENSE.md(MIT)。本番に入れる時は lib/ へ
+======================================================================
+-->
+<style>
+  :root{
+    --sea:#00A2FF;      /* 海の青(メインメニューの色)= A 今のノリRun */
+    --dawn:#FF8C42;     /* 暁色(ノリノリRun の色)= B Signalsmith */
+    --gray:#8a94a6;     /* C 音程維持なし(参考) */
+    --bg:#0b1220;
+    --card:#141d2f;
+    --line:#26324a;
+    --text:#e8edf6;
+    --dim:#9aa7bd;
+  }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--text);
+        font-family:system-ui,-apple-system,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif; font-size:15px; }
+  main{ max-width:560px; margin:0 auto; padding:12px 12px 40px; }
+  h1{ font-size:19px; margin:6px 0 4px; }
+  h2{ font-size:15px; margin:0 0 10px; color:var(--dim); font-weight:600; }
+  p{ margin:6px 0; line-height:1.55; }
+  .lead{ color:var(--dim); font-size:13px; }
+  /* 日本語を意味の塊で折り返すための箱(塊の中では折り返さない) */
+  .chunk{ display:inline-block; }
+  section{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin:12px 0; }
+  button,select,input{ font:inherit; color:inherit; }
+  button{ background:#1d2740; border:1px solid var(--line); border-radius:10px; padding:10px 8px; cursor:pointer; min-width:0; }
+  button:active{ transform:translateY(1px); }
+  button:disabled{ opacity:.4; cursor:default; }
+  input[type=number]{ width:100%; background:#0e1626; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:18px; text-align:center; }
+  select{ width:100%; background:#0e1626; border:1px solid var(--line); border-radius:8px; padding:8px; }
+
+  /* 並ぶボタンは grid の minmax(0,1fr) で幅をそろえる(flex:1 は等分を保証しない) */
+  .grid2{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .grid3{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+
+  .file-btn{ display:block; text-align:center; background:#1d2740; border:1px dashed var(--sea); border-radius:10px; padding:12px; cursor:pointer; }
+  .file-btn input{ display:none; }
+  #file-name{ margin-top:8px; color:var(--dim); font-size:13px; word-break:break-all; }
+
+  .bpm-label{ display:block; font-size:12px; color:var(--dim); margin-bottom:4px; text-align:center; }
+  #rate-info{ margin:10px 0 4px; padding:10px; border-radius:10px; background:#0e1626; line-height:1.6; }
+  #rate-info b{ font-size:20px; }
+  .warn{ color:#ffb35c; }
+  .presets{ margin-top:8px; }
+  .presets button{ font-size:13px; padding:8px 4px; }
+
+  .way{ padding:12px 4px; line-height:1.3; }
+  .way .key{ display:block; font-size:22px; font-weight:700; }
+  .way small{ display:block; font-size:11px; color:var(--dim); margin-top:2px; }
+  .way[data-way="A"].on{ border-color:var(--sea);  box-shadow:0 0 0 2px var(--sea)  inset; }
+  .way[data-way="B"].on{ border-color:var(--dawn); box-shadow:0 0 0 2px var(--dawn) inset; }
+  .way[data-way="C"].on{ border-color:var(--gray); box-shadow:0 0 0 2px var(--gray) inset; }
+  .way[data-way="A"] .key{ color:var(--sea); }
+  .way[data-way="B"] .key{ color:var(--dawn); }
+  .way[data-way="C"] .key{ color:var(--gray); }
+  .setting{ margin-top:10px; font-size:13px; color:var(--dim); }
+  .setting select{ margin-top:4px; }
+  .note{ font-size:12px; color:var(--dim); }
+
+  .transport{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr); gap:8px; align-items:center; }
+  #play{ font-size:20px; }
+  #time{ text-align:center; font-variant-numeric:tabular-nums; }
+  #seek{ width:100%; margin:12px 0 4px; }
+  #mark-time{ text-align:center; align-self:center; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .from-mark{ margin-top:8px; }
+  .from-mark button[data-from="A"]{ border-color:var(--sea); }
+  .from-mark button[data-from="B"]{ border-color:var(--dawn); }
+  .from-mark button[data-from="C"]{ border-color:var(--gray); }
+
+  pre{ white-space:pre-wrap; word-break:break-all; background:#0e1626; border-radius:8px; padding:8px; margin:8px 0 0;
+       font-size:12px; line-height:1.5; max-height:300px; overflow:auto; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>🎧 追加4 試聴ページ(段1)</h1>
+<!-- VS Code の中の画面(Electron)で開いた時だけ出す注意(下の「7.」の最後で出し入れする) -->
+<p id="env-warn" class="warn" style="display:none; border:1px solid #ffb35c; border-radius:10px; padding:10px;">
+  ⚠️ <span class="chunk">VS Code の中の画面で開いています。</span><span class="chunk">ここでは m4a・mp3 が鳴りません。</span>
+  <span class="chunk">Google Chrome のアドレス欄に</span><span class="chunk">このページのアドレスを貼って</span><span class="chunk">開いてください。</span>
+</p>
+<p class="lead">
+  <span class="chunk">今のノリRun(Chrome の音程維持)と、</span><span class="chunk">新しい案(Signalsmith)を、</span><span class="chunk">同じ曲・同じ速さで聴き比べます。</span><span class="chunk">アプリとは別のページです。</span>
+</p>
+
+<!-- ① 曲を選ぶ -->
+<section>
+  <h2>① 曲を選ぶ</h2>
+  <label class="file-btn">🎵 曲を選ぶ<input type="file" id="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg"></label>
+  <div id="file-name">まだ選んでいません</div>
+</section>
+
+<!-- ② 速さ -->
+<section>
+  <h2>② 速さ</h2>
+  <div class="grid2">
+    <div>
+      <span class="bpm-label">その曲の元ピッチ</span>
+      <!-- step="any" : 小数(76.5 など)も打てて、▲▼・ホイールでは 1 ずつ動く(0.01 だと 76.01・76.02… と少しずつしか動かなかった。2026-12-06 竹弘のログ) -->
+      <input type="number" id="base-bpm" value="76" step="any" min="20" max="400">
+    </div>
+    <div>
+      <span class="bpm-label">再生するBPM</span>
+      <input type="number" id="play-bpm" value="77" step="any" min="10" max="800">
+    </div>
+  </div>
+  <div class="grid2" style="margin-top:8px">
+    <button id="play-minus">− 1</button>
+    <button id="play-plus">＋ 1</button>
+  </div>
+  <div id="rate-info"></div>
+  <div class="presets grid3">
+    <button data-mul="1">1.0倍<br>(そのまま)</button>
+    <button data-add="1">元ピッチ<br>＋1</button>
+    <button data-add="3">元ピッチ<br>＋3</button>
+    <button data-add="4">元ピッチ<br>＋4</button>
+    <button data-mul="0.72815534">×0.728<br>(103→75)</button>
+    <button data-mul="1.45631068">×1.456<br>(103→150)</button>
+  </div>
+  <p class="note">
+    <span class="chunk">×0.728 は、黒い羊(103)を</span><span class="chunk">マイピッチ 150 の ×2 で鳴らす速さ、</span><span class="chunk">×1.456 は ×1 で鳴らす速さです。</span>
+  </p>
+</section>
+
+<!-- ③ 鳴らし方 -->
+<section>
+  <h2>③ 鳴らし方(鳴らしながら切り替えられます)</h2>
+  <div class="grid3">
+    <button class="way" data-way="A"><span class="key">A</span>今のノリRun<small>Chrome の音程維持</small></button>
+    <button class="way" data-way="B"><span class="key">B</span>Signalsmith<small>新しい案</small></button>
+    <button class="way" data-way="C"><span class="key">C</span>音程維持なし<small>v310 の音・参考</small></button>
+  </div>
+  <div class="setting">
+    Signalsmith の設定(遅れ : <span id="latency">-</span>)
+    <!-- 初めに選ばれているのは「標準・計算を分ける」(2026-12-06 竹弘「標準の方が1段音がよいです」→ XPERIA で問題がなければ採用) -->
+    <select id="preset">
+      <option value="default">標準(120ms の窓・30ms ごと)</option>
+      <option value="defaultSplit" selected>標準・計算を分ける(スマホ向け)</option>
+      <option value="cheaper">軽い(100ms の窓・40ms ごと)</option>
+      <option value="cheaperSplit">軽い・計算を分ける(スマホ向け)</option>
+    </select>
+  </div>
+  <p class="note">
+    <span class="chunk">B に切り替えた瞬間は、</span><span class="chunk">約0.1秒 音が途切れます</span><span class="chunk">(部品の遅れ。故障ではありません)。</span>
+    <span class="chunk">「計算を分ける」は、</span><span class="chunk">重い計算を小分けにして、</span><span class="chunk">音の途切れを防ぐ設定です。</span>
+  </p>
+  <button id="double-load" style="width:100%; margin-top:8px">🔁 2曲ぶんの重さをかける(曲を重ねている間を再現)</button>
+  <p class="note">
+    <span class="chunk">聞こえない2つ目の部品を、</span><span class="chunk">同じ設定で一緒に動かします。</span>
+    <span class="chunk">この状態で B が途切れなければ、</span><span class="chunk">本番の曲の重ねも大丈夫な見込みです。</span>
+    <span class="chunk">やめる時は、</span><span class="chunk">ページを読み込み直してください。</span>
+  </p>
+</section>
+
+<!-- ④ 聴く -->
+<section>
+  <h2>④ 聴く</h2>
+  <div class="transport">
+    <button id="play">▶</button>
+    <button id="back5">⏪ 5秒</button>
+    <span id="time">0:00 / 0:00</span>
+  </div>
+  <input type="range" id="seek" min="0" max="0" step="0.1" value="0">
+  <div class="grid2">
+    <button id="mark">📍 ここに印</button>
+    <span id="mark-time">印 : なし</span>
+  </div>
+  <div class="grid3 from-mark">
+    <button data-from="A">↩ 印から A</button>
+    <button data-from="B">↩ 印から B</button>
+    <button data-from="C">↩ 印から C</button>
+  </div>
+  <p class="note">
+    <span class="chunk">歌の目立つ所に印をつけて、</span><span class="chunk">「印から A」「印から B」を交互に押すと、</span><span class="chunk">同じ所を聴き比べられます。</span>
+  </p>
+</section>
+
+<!-- ⑤ 重さを測る -->
+<section>
+  <h2>⑤ 重さを測る(スマホで大事)</h2>
+  <p class="note">
+    <span class="chunk">選んだ曲の 20秒ぶんを、</span><span class="chunk">Signalsmith で計算する時間を測ります</span><span class="chunk">(印があれば印から・今の速さで)。</span>
+    <span class="chunk">測る間は曲を止めます。</span><span class="chunk">スマホだと 1分くらいかかることがあります。</span>
+  </p>
+  <button id="measure" style="width:100%">🏋️ 重さを測る</button>
+  <pre id="load-result">(まだ測っていません)</pre>
+</section>
+
+<!-- 記録 -->
+<section>
+  <h2>📝 記録(のりに送る時は「コピー」)</h2>
+  <button id="copy-log" style="width:100%">📋 コピー</button>
+  <pre id="log"></pre>
+</section>
+
+</main>
+
+<script src="SignalsmithStretch.js"></script>
+<script>
+"use strict";
+
+// ====================================================================
+// 0. 小さな道具
+// ====================================================================
+function byId(id){ return document.getElementById(id); }
+
+// 秒を「分:秒」に(0:18 の形。アプリのノリ注入の画面と同じ書き方)
+function formatTime(sec){
+    if(!isFinite(sec) || sec < 0){ return "-:--"; }
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return m + ":" + (s < 10 ? "0" : "") + s;
+}
+
+// 記録(🐛 のような画面の記録。のりに送ってもらうため)
+const logLines = [];
+function log(message){
+    const now = new Date();
+    const pad = function(n){ return (n < 10 ? "0" : "") + n; };
+    logLines.push(pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds()) + " " + message);
+    while(logLines.length > 300){ logLines.shift(); }
+    const el = byId("log");
+    el.textContent = logLines.join("\n");
+    el.scrollTop = el.scrollHeight;
+}
+
+// ====================================================================
+// 1. 状態
+// ====================================================================
+// 曲は本番と同じく <audio> で鳴らす(Web Audio の音の通り道へは createMediaElementSource でつなぐ)
+const audio = new Audio();
+audio.preload = "auto";
+
+let audioCtx = null;        // 音の出口(AudioContext)。最初に ▶ などを押した時に作る(ブラウザの決まりで、指で触った後でないと鳴らせない)
+let mediaSource = null;     // <audio> の音を Web Audio へ引き込む入口
+let outGain = null;         // 音量(今は 1 のまま。本番の「音量つまみ」に当たる場所)
+let stretchNode = null;     // Signalsmith Stretch(AudioWorkletNode)。用意できなかったら null のまま(B は押せない)
+let stretchLatencySec = 0;  // 部品の遅れ(秒)
+let audioReady = null;      // 音の出口の準備の約束(2回押されても1回だけ作る)
+let stretchReady = null;    // Signalsmith の準備の約束(最初に B を押した時に1回だけ作る)
+
+let ghostNode = null;       // 「2曲ぶんの重さ」の2つ目の部品(聞こえない。重さを再現するためだけ)
+let ghostGain = null;       // その音を 0 にする音量(0 でも、つながっていれば部品は毎回計算される)
+
+let way = "A";              // 鳴らし方 A / B / C
+let presetKey = "defaultSplit";  // Signalsmith の設定(初めは「標準・計算を分ける」。HTML の select の selected と合わせる)
+let pickedFile = null;      // 選んだ曲のファイル
+let objectUrl = null;       // <audio> に渡す仮のアドレス
+let markSec = null;         // 📍 印の位置(秒)
+let seeking = false;        // つまみを指で動かしている間は、位置の表示で上書きしない
+
+// Signalsmith の設定。⚠️ 毎回すべての項目を渡す(部品は前の設定に「足し算」で上書きするので、
+// blockMs を 0 にし忘れると、preset を選んでも前の 120ms のままになる)
+const STRETCH_CONFIGS = {
+    default:      { preset:"default", blockMs:0,   intervalMs:0,  splitComputation:false },
+    defaultSplit: { preset:"default", blockMs:120, intervalMs:30, splitComputation:true  },
+    cheaper:      { preset:"cheaper", blockMs:0,   intervalMs:0,  splitComputation:false },
+    cheaperSplit: { preset:"cheaper", blockMs:100, intervalMs:40, splitComputation:true  }
+};
+const STRETCH_LABELS = {
+    default:"標準", defaultSplit:"標準・計算を分ける", cheaper:"軽い", cheaperSplit:"軽い・計算を分ける"
+};
+const WAY_LABELS = {
+    A:"A 今のノリRun(Chrome の音程維持)",
+    B:"B Signalsmith",
+    C:"C 音程維持なし(v310 の音)"
+};
+// アプリの安全装置と同じ 0.5〜2.0倍(js/deck.js の RATE_MIN / RATE_MAX)
+const RATE_MIN = 0.5;
+const RATE_MAX = 2.0;
+
+// ====================================================================
+// 2. 速さ
+// ====================================================================
+function readBpm(id){
+    const v = parseFloat(byId(id).value);
+    return (isFinite(v) && v > 0) ? v : 0;
+}
+function getRawRate(){
+    const base = readBpm("base-bpm");
+    const play = readBpm("play-bpm");
+    return (base > 0 && play > 0) ? play / base : 1;
+}
+function getRate(){
+    return Math.min(Math.max(getRawRate(),RATE_MIN),RATE_MAX);
+}
+// 速さ r で上がった音の高さを、何半音 戻すか(r = 2 なら −12 半音 = 1オクターブ下げる)
+function getFixSemitones(rate){
+    return -12 * Math.log2(rate);
+}
+
+// 速さを <audio> と部品に当てる
+function applyRate(){
+    const rate = getRate();
+    // ⚠️ load() すると playbackRate は defaultPlaybackRate に戻るので、両方に入れておく
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+    applyStretchSemitones();
+    refreshRateInfo();
+}
+
+// 部品に「何半音 戻すか」を伝える。B の時だけ戻す(A・C の時は部品を通さないので 0)
+function applyStretchSemitones(){
+    if(!stretchNode || !audioCtx){ return; }
+    const semitones = (way === "B") ? getFixSemitones(getRate()) : 0;
+    // output : いつから効かせるか。部品の中には「遅れ」の分だけ前の音が入っているので、遅れの分だけ先から効かせる
+    // (速さを変えた瞬間の音に、ちょうど新しい戻し方が当たるように)
+    stretchNode.schedule({ semitones:semitones, output:audioCtx.currentTime + stretchLatencySec });
+    // 2つ目の部品(重さの再現)は、いつも B と同じだけ戻す(聞こえないが、本番の2曲目と同じ計算をさせるため)
+    if(ghostNode){ ghostNode.schedule({ semitones:getFixSemitones(getRate()) }); }
+}
+
+function refreshRateInfo(){
+    const raw = getRawRate();
+    const rate = getRate();
+    const semis = getFixSemitones(rate);
+    const cents = Math.round(-semis * 100);
+    const percent = (rate - 1) * 100;
+    let html = "速さ <b>" + rate.toFixed(3) + "倍</b>(" + (percent >= 0 ? "+" : "") + percent.toFixed(1) + "%)<br>";
+    if(Math.abs(rate - 1) < 0.001){
+        html += "<span class='chunk'>ちょうど1.0倍なので、</span><span class='chunk'>A・B・C とも元の音のままです</span>";
+    } else {
+        html += "<span class='chunk'>B は音の高さを " + Math.abs(semis).toFixed(2) + " 半音 " + (semis < 0 ? "下げて" : "上げて") + "戻します。</span>" +
+                "<span class='chunk'>C は声が " + Math.abs(cents) + " セント " + (cents > 0 ? "高く" : "低く") + "なります</span>" +
+                "<span class='chunk'>(100セント = 半音)</span>";
+    }
+    if(Math.abs(raw - rate) > 0.0005){
+        html += "<br><span class='warn'>⚠️ " + raw.toFixed(3) + "倍は、アプリの安全装置(0.5〜2.0倍)の外なので、" + rate.toFixed(1) + "倍で鳴らします</span>";
+    }
+    byId("rate-info").innerHTML = html;
+}
+
+// 数字を変えている間は音にだけ当て、決まった時(change)に1行だけ記録する
+function logRate(){
+    log("速さ : 元ピッチ " + readBpm("base-bpm") + " → " + readBpm("play-bpm") + " = " + getRate().toFixed(4) + "倍" +
+        "(B は " + getFixSemitones(getRate()).toFixed(3) + " 半音)");
+}
+
+// ====================================================================
+// 3. 音の出口と、Signalsmith の用意
+// ====================================================================
+function ensureAudio(){
+    if(!audioReady){ audioReady = createAudio(); }
+    return audioReady.then(function(){
+        if(audioCtx.state === "suspended"){ return audioCtx.resume(); }
+    });
+}
+
+async function createAudio(){
+    audioCtx = new AudioContext();
+    outGain = audioCtx.createGain();
+    outGain.connect(audioCtx.destination);
+    mediaSource = audioCtx.createMediaElementSource(audio);
+    mediaSource.connect(outGain);
+    log("音の出口を作りました : " + audioCtx.sampleRate + "Hz / この端末の芯の数 " + (navigator.hardwareConcurrency || "?"));
+}
+
+// Signalsmith は、最初に B を押した時に作る。
+// ⚠️ 部品は一度作ると、つなぎを外しても裏で計算し続ける(部品の process() がいつも true を返す作り = Web Audio の決まりで
+//    止まらない)。最初から作っておくと、A で聴いている間も同じ音の流れ(Web Audio の音の糸)の上で重い計算が回り、
+//    弱いスマホでは A の音までつまずいて、比べる意味がなくなるおそれがある。なので、B を聴くまでは作らない。
+//    (B を一度でも押した後は、A・C の間も計算は回っている。気になる時はページを読み込み直す)
+function ensureStretch(){
+    if(!stretchReady){ stretchReady = createStretch(); }
+    return stretchReady;
+}
+
+async function createStretch(){
+    await ensureAudio();
+    try{
+        // SignalsmithStretch(audioCtx) は、部品(AudioWorklet)を読み込んで、準備ができたら AudioWorkletNode を返す。
+        // 部品の中身(WASM)は SignalsmithStretch.js の中に文字で入っているので、ほかのファイルは読まない
+        const t0 = performance.now();
+        stretchNode = await SignalsmithStretch(audioCtx);
+        await stretchNode.configure(STRETCH_CONFIGS[presetKey]);
+        await stretchNode.start();
+        stretchLatencySec = await stretchNode.latency();
+        refreshLatency();
+        log("Signalsmith を用意しました(" + Math.round(performance.now() - t0) + "ms)/ " + STRETCH_LABELS[presetKey] +
+            " / 遅れ " + (stretchLatencySec * 1000).toFixed(1) + "ms");
+    }catch(error){
+        stretchNode = null;
+        log("⚠️ Signalsmith を用意できませんでした : " + error.name + " : " + error.message);
+        if(location.protocol === "file:"){
+            // ファイルをダブルクリックで開くと(file://)、Chrome の決まりで部品(AudioWorklet)を読み込めない(2026-12-06 に確かめた)
+            log("→ ファイルを直接開くと B は使えません。のりが立てる http://localhost:8765/listen.html で開いてください");
+        }
+        document.querySelectorAll("[data-way='B'],[data-from='B']").forEach(function(b){ b.disabled = true; });
+    }
+}
+
+function refreshLatency(){
+    byId("latency").textContent = stretchNode ? (stretchLatencySec * 1000).toFixed(0) + "ms" : "-";
+}
+
+// ====================================================================
+// 4. 鳴らし方(A / B / C)の切り替え
+// ====================================================================
+async function setWay(newWay){
+    await ensureAudio();
+    if(newWay === "B"){
+        await ensureStretch();
+        if(!stretchNode){ return; }   // 用意できなかった(B のボタンは押せなくしてある)
+    }
+    way = newWay;
+    // いったん全部はずして、選んだ道だけつなぎ直す
+    mediaSource.disconnect();
+    if(stretchNode){ stretchNode.disconnect(); }
+    if(way === "B"){
+        // 部品の中に残っている、前に B で鳴らした時の音を捨てる(設定をもう一度当てると、中が空になる)
+        await stretchNode.configure(STRETCH_CONFIGS[presetKey]);
+        stretchLatencySec = await stretchNode.latency();
+        refreshLatency();
+        mediaSource.connect(stretchNode);
+        stretchNode.connect(outGain);
+    } else {
+        mediaSource.connect(outGain);
+    }
+    // 上の mediaSource.disconnect() で、2つ目の部品へのつなぎも外れているので、つなぎ直す
+    if(ghostNode){ mediaSource.connect(ghostNode); }
+    // A だけ Chrome の音程維持を入れる。B・C は切る(リサンプラー = 速さと一緒に音の高さも変わる)
+    audio.preservesPitch = (way === "A");
+    applyRate();
+    refreshWayButtons();
+    log("鳴らし方 : " + WAY_LABELS[way] + " / " + getRate().toFixed(4) + "倍" +
+        (way === "B" ? "(" + STRETCH_LABELS[presetKey] + "・遅れ " + (stretchLatencySec * 1000).toFixed(0) + "ms)" : ""));
+}
+
+// 「🔁 2曲ぶんの重さをかける」:本番では曲を重ねている間(クロスフェード)、2枚のデッキに1つずつ部品が付いて同時に計算する。
+// 1つでは平気でも2つで途切れる端末がありうるので、聞こえない2つ目の部品を同じ音で動かして、その重さを再現する。
+// ⚠️ 部品は一度作ると止められない(createStretch の上の説明)ので、やめる時はページを読み込み直してもらう
+async function startDoubleLoad(){
+    const button = byId("double-load");
+    button.disabled = true;
+    await ensureStretch();
+    if(!stretchNode){ button.disabled = false; return; }
+    try{
+        ghostNode = await SignalsmithStretch(audioCtx);
+        await ghostNode.configure(STRETCH_CONFIGS[presetKey]);
+        await ghostNode.start();
+        ghostGain = audioCtx.createGain();
+        ghostGain.gain.value = 0;
+        mediaSource.connect(ghostNode);
+        ghostNode.connect(ghostGain);
+        ghostGain.connect(outGain);
+        applyStretchSemitones();
+        button.textContent = "🔁 2曲ぶんの重さをかけています(" + STRETCH_LABELS[presetKey] + ")";
+        log("🔁 2曲ぶんの重さ : かけました(2つ目の部品も " + STRETCH_LABELS[presetKey] + ")");
+    }catch(error){
+        ghostNode = null;
+        button.disabled = false;
+        log("⚠️ 2つ目の部品を用意できませんでした : " + error.name + " : " + error.message);
+    }
+}
+
+function refreshWayButtons(){
+    document.querySelectorAll(".way").forEach(function(b){
+        b.classList.toggle("on",b.getAttribute("data-way") === way);
+    });
+}
+
+// ====================================================================
+// 5. 再生・位置・印
+// ====================================================================
+async function playOrPause(){
+    if(!pickedFile){ log("先に ① で曲を選んでください"); return; }
+    await ensureAudio();
+    if(audio.paused){
+        try{ await audio.play(); }catch(error){ log("⚠️ 鳴らせませんでした : " + error.name + " : " + error.message); }
+    } else {
+        audio.pause();
+    }
+}
+
+async function playFromMark(fromWay){
+    if(!pickedFile){ log("先に ① で曲を選んでください"); return; }
+    if(markSec === null){ log("先に「📍 ここに印」を押してください"); return; }
+    await setWay(fromWay);
+    audio.currentTime = markSec;
+    if(audio.paused){
+        try{ await audio.play(); }catch(error){ log("⚠️ 鳴らせませんでした : " + error.name + " : " + error.message); }
+    }
+    log("印(" + formatTime(markSec) + ")から " + fromWay + " で聴きます");
+}
+
+function refreshTime(){
+    const dur = audio.duration;
+    byId("time").textContent = formatTime(audio.currentTime) + " / " + formatTime(dur);
+    const seek = byId("seek");
+    if(isFinite(dur) && dur > 0){
+        if(parseFloat(seek.max) !== dur){ seek.max = dur; }
+        if(!seeking){ seek.value = audio.currentTime; }
+    }
+    byId("play").textContent = audio.paused ? "▶" : "⏸";
+}
+
+// ====================================================================
+// 6. 重さを測る
+// ====================================================================
+// 画面に出さずに一気に計算する Web Audio(OfflineAudioContext)で、20秒ぶんの音を Signalsmith に通し、
+// かかった時間を測る。「20秒ぶんを 2秒で計算」なら、鳴らしている間ずっと、この端末の芯1つの 10% を使う見込み。
+// クロスフェード中は2曲ぶん(2つの部品が同時に動く)なので、その2倍
+async function measureLoad(){
+    if(!pickedFile){ log("先に ① で曲を選んでください"); return; }
+    const button = byId("measure");
+    const out = byId("load-result");
+    button.disabled = true;
+    audio.pause();
+    const lines = [];
+    const show = function(t){ lines.push(t); out.textContent = lines.join("\n"); };
+    try{
+        const sampleRate = audioCtx ? audioCtx.sampleRate : 48000;
+        const rate = getRate();
+        const outSec = 20;
+        show("曲を読み込んでいます…(" + sampleRate + "Hz)");
+        const decodeCtx = new OfflineAudioContext(2,sampleRate,sampleRate);
+        const decoded = await decodeCtx.decodeAudioData(await pickedFile.arrayBuffer());
+        // 速さ r で 20秒 鳴らすと、曲は 20 × r 秒ぶん進む。その分を切り出す
+        const needSec = outSec * rate + 1;
+        let fromSec = (markSec !== null) ? markSec : 30;
+        fromSec = Math.max(0,Math.min(fromSec,decoded.duration - needSec));
+        const length = Math.min(decoded.length,Math.round(needSec * sampleRate));
+        const piece = new AudioBuffer({ numberOfChannels:2, length:length, sampleRate:sampleRate });
+        for(let c = 0; c < 2; c++){
+            const src = decoded.getChannelData(Math.min(c,decoded.numberOfChannels - 1));
+            const start = Math.round(fromSec * sampleRate);
+            piece.copyToChannel(src.subarray(start,start + length),c);
+        }
+        show("曲の " + formatTime(fromSec) + " から、速さ " + rate.toFixed(3) + "倍で " + outSec + "秒ぶんを計算します");
+        show("");
+
+        const runOne = async function(configKey){
+            const ctx = new OfflineAudioContext(2,Math.round(outSec * sampleRate),sampleRate);
+            const bs = ctx.createBufferSource();
+            bs.buffer = piece;
+            bs.playbackRate.value = rate;
+            if(configKey){
+                const node = await SignalsmithStretch(ctx);
+                await node.configure(STRETCH_CONFIGS[configKey]);
+                await node.start();
+                await node.schedule({ semitones:getFixSemitones(rate) });
+                bs.connect(node);
+                node.connect(ctx.destination);
+            } else {
+                bs.connect(ctx.destination);
+            }
+            bs.start(0);
+            const t0 = performance.now();
+            await ctx.startRendering();
+            return performance.now() - t0;
+        };
+
+        const baseMs = await runOne(null);
+        show("部品なし(比べる元)     : " + (baseMs / 1000).toFixed(2) + "秒");
+        const keys = ["default","defaultSplit","cheaper","cheaperSplit"];
+        const summary = [];
+        for(const key of keys){
+            const ms = await runOne(key);
+            const usePercent = ms / (outSec * 1000) * 100;
+            const label = (STRETCH_LABELS[key] + "　　　　　　　　").slice(0,10);
+            show(label + " : " + (ms / 1000).toFixed(2) + "秒 → 1曲で " + usePercent.toFixed(1) + "% / 2曲重ねる間 " + (usePercent * 2).toFixed(1) + "%");
+            summary.push(STRETCH_LABELS[key] + " " + usePercent.toFixed(1) + "%");
+        }
+        show("");
+        show("(% は、この端末の芯1つのうち、鳴らしている間ずっと使う割合の見込み)");
+        log("重さ : " + summary.join(" / ") + "(1曲。" + rate.toFixed(3) + "倍・芯 " + (navigator.hardwareConcurrency || "?") + ")");
+    }catch(error){
+        show("⚠️ 測れませんでした : " + error.name + " : " + error.message);
+        log("⚠️ 重さを測れませんでした : " + error.name + " : " + error.message);
+    }finally{
+        button.disabled = false;
+    }
+}
+
+// ====================================================================
+// 7. ボタンと受け口
+// ====================================================================
+byId("file").addEventListener("change",function(){
+    const file = byId("file").files[0];
+    if(!file){ return; }
+    pickedFile = file;
+    if(objectUrl){ URL.revokeObjectURL(objectUrl); }
+    objectUrl = URL.createObjectURL(file);
+    audio.src = objectUrl;
+    audio.load();
+    applyRate();
+    markSec = null;
+    byId("mark-time").textContent = "印 : なし";
+    byId("file-name").textContent = "🎵 " + file.name + "(" + (file.size / 1024 / 1024).toFixed(1) + "MB)";
+    log("曲 : " + file.name);
+});
+
+byId("base-bpm").addEventListener("input",applyRate);
+byId("play-bpm").addEventListener("input",applyRate);
+byId("base-bpm").addEventListener("change",logRate);
+byId("play-bpm").addEventListener("change",logRate);
+
+function nudgePlayBpm(delta){
+    const v = readBpm("play-bpm");
+    byId("play-bpm").value = Math.round((v + delta) * 100) / 100;
+    applyRate();
+    logRate();
+}
+byId("play-minus").addEventListener("click",function(){ nudgePlayBpm(-1); });
+byId("play-plus").addEventListener("click",function(){ nudgePlayBpm(1); });
+
+document.querySelectorAll(".presets button").forEach(function(b){
+    b.addEventListener("click",function(){
+        const base = readBpm("base-bpm");
+        let play = base;
+        if(b.hasAttribute("data-add")){ play = base + parseFloat(b.getAttribute("data-add")); }
+        if(b.hasAttribute("data-mul")){ play = base * parseFloat(b.getAttribute("data-mul")); }
+        byId("play-bpm").value = Math.round(play * 100) / 100;
+        applyRate();
+        logRate();
+    });
+});
+
+document.querySelectorAll(".way").forEach(function(b){
+    b.addEventListener("click",function(){ setWay(b.getAttribute("data-way")); });
+});
+
+byId("preset").addEventListener("change",async function(){
+    presetKey = byId("preset").value;
+    // まだ部品を作っていない時は、選んだ設定を覚えておくだけ(B を押した時に、この設定で作る)
+    if(!stretchNode){ log("Signalsmith の設定 : " + STRETCH_LABELS[presetKey] + "(B を押した時に使います)"); return; }
+    await stretchNode.configure(STRETCH_CONFIGS[presetKey]);
+    stretchLatencySec = await stretchNode.latency();
+    refreshLatency();
+    if(ghostNode){
+        await ghostNode.configure(STRETCH_CONFIGS[presetKey]);
+        byId("double-load").textContent = "🔁 2曲ぶんの重さをかけています(" + STRETCH_LABELS[presetKey] + ")";
+    }
+    applyStretchSemitones();
+    log("Signalsmith の設定 : " + STRETCH_LABELS[presetKey] + " / 遅れ " + (stretchLatencySec * 1000).toFixed(1) + "ms" +
+        (ghostNode ? "(2つ目の部品も)" : ""));
+});
+
+byId("play").addEventListener("click",playOrPause);
+byId("back5").addEventListener("click",function(){
+    audio.currentTime = Math.max(0,audio.currentTime - 5);
+});
+byId("seek").addEventListener("input",function(){ seeking = true; });
+byId("seek").addEventListener("change",function(){
+    audio.currentTime = parseFloat(byId("seek").value);
+    seeking = false;
+});
+byId("mark").addEventListener("click",function(){
+    markSec = audio.currentTime;
+    byId("mark-time").textContent = "印 : " + formatTime(markSec);
+    log("📍 印 : " + formatTime(markSec) + "(" + markSec.toFixed(2) + "秒)");
+});
+document.querySelectorAll("[data-from]").forEach(function(b){
+    b.addEventListener("click",function(){ playFromMark(b.getAttribute("data-from")); });
+});
+byId("measure").addEventListener("click",measureLoad);
+byId("double-load").addEventListener("click",startDoubleLoad);
+
+byId("copy-log").addEventListener("click",async function(){
+    const text = "【追加4 試聴ページの記録】\n" + navigator.userAgent + "\n" + logLines.join("\n") +
+                 "\n\n【重さ】\n" + byId("load-result").textContent;
+    try{
+        await navigator.clipboard.writeText(text);
+        log("記録をコピーしました");
+    }catch(error){
+        // file:// などでコピーが断られた時は、記録の欄を選んで手でコピーしてもらう
+        log("⚠️ コピーできませんでした(記録の欄を長押し・ドラッグでコピーしてください) : " + error.name);
+    }
+});
+
+audio.addEventListener("play",refreshTime);
+audio.addEventListener("pause",refreshTime);
+audio.addEventListener("ended",function(){ log("曲の終わりまで鳴りました"); refreshTime(); });
+// VS Code の中の画面(Electron)かどうか。⚠️ VS Code の Electron は、Chrome と同じ仕組みでも、有料の音の形式(AAC = m4a・
+// mp3)を鳴らす部品を省いてある。2026-12-06、竹弘が VS Code の中で開いて「黒い羊.m4a」が code 4(この形式は鳴らせない)になった
+const isElectron = /Electron\//.test(navigator.userAgent);
+
+audio.addEventListener("error",function(){
+    const e = audio.error;
+    log("⚠️ この曲を読めませんでした" + (e ? "(code " + e.code + ")" : ""));
+    if(isElectron){ log("→ VS Code の中の画面では m4a・mp3 が鳴りません。Google Chrome で開いてください"); }
+});
+setInterval(refreshTime,250);
+
+applyRate();
+refreshWayButtons();
+log("試聴ページを開きました : " + (typeof SignalsmithStretch === "function" ? "Signalsmith の部品 OK" : "⚠️ Signalsmith の部品を読めていません"));
+if(isElectron){
+    byId("env-warn").style.display = "block";
+    log("⚠️ VS Code の中の画面(Electron)で開いています。Google Chrome で開いてください");
+}
+</script>
+</body>
+</html>
