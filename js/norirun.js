@@ -41,7 +41,7 @@
    見た目と中身だけを切り替えます**。ページを移動しないので、
    フォルダの権限が切れる心配もありません(c013で苦しんだ問題)。
 
-   経緯 → devlog/接続.md(繋ぎ方)・devlog/画面とその他.md(切り替えの時の一覧の位置。v255)
+   経緯 → devlog/接続.md(繋ぎ方)・devlog/画面とその他.md(切り替えの時の一覧の位置。v255 / 副題が戻らなかった件。v319)
 ============================================================ */
 
 
@@ -115,8 +115,18 @@ const noriRunTitleEl = document.querySelector(".ua-title-row h1");
 竹弘のキャプチャで、見出しを「🕺ノリノリRun再生」に変えたのに、
 その下に「メインメニュー」が残ったままなのが見つかりました。
 見出しだけ切り替えても、ここが残っていると食い違って見えます。
+
+⚠️ (v319)探す場所を「#app の中」(メインメニューの画面)に絞りました。
+   document.querySelector(".sub-title") は、ページの中で**最初に見つかった1つ**を返す命令です。
+   v305 で起動のオープニング(#opening)がこのページの中へ引っ越した時、オープニングの下の文字
+   「Music Player NoriRun」も同じ名前(.sub-title)で、#app より前に入りました。そのため v305〜v318 は、
+   見えていないオープニングの文字を書き換えていて、🕺ノリノリRun再生の副題が「メインメニュー」のままでした
+   (竹弘の報告 2026-12-12「ノリノリRun再生のタイトル下の文言が気づかないうちに変わっていた。
+    以前は『マイピッチで繋いで走る』だったはず」)。
+   見た目の側(色・余白)のかぶりは v305 で css/opening.css に書いて直してありましたが、こちらを見落としていました。
+   → 名前の同じ部品が増えた時のために、ここは必ず「#app .sub-title」で探すこと。
 */
-const noriRunSubTitleEl = document.querySelector(".sub-title");
+const noriRunSubTitleEl = document.querySelector("#app .sub-title");
 
 const noriRunToggleBtn = document.getElementById("norirun-play-btn");
 

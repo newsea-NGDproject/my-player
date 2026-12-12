@@ -21,6 +21,8 @@
  📘 **仕様の全文は CLAUDE.md の「追加1」の中の「✅✅ 2026-09-22
     竹弘と詰めた仕様」が正**です。ここには作りの要点だけ書きます。
 
+ 経緯 → devlog/同期モード.md(段②〜段④・実機テスト。v319 の ② の答えを選ぶ範囲も)。しくみの図解は docs/sync-mode.html
+
 ----------------------------------------------------------------------
 
 【流れ(順を追って1つずつ表示する)】
@@ -421,6 +423,15 @@ const SYNC_LATENCY_LEAD_SEC = 0.6;
     -150ms … 有線イヤホンで、少し早めに叩く人(人は音を予想して
               わずかに早く叩く癖があります)
      450ms … 遅いBluetoothイヤホン(一般に0.1〜0.3秒程度)にも十分な余裕
+
+⚠️⚠️ (v319)**この決め打ちの範囲は、今は「予備」です。** ふだんは findSyncLatencyWindow が、
+   音の出口の見込み(baseLatency + outputLatency)を真ん中にした範囲を選びます。
+   v315 で音の出口のゆとりを大きめにしてから、スピーカーでも約0.3秒・Bluetooth では
+   0.6秒を超える端末が出て、450ms を超えた分が1拍(600ms)前へ回り込んでいました
+   (竹弘の実機 2026-12-12:S26 + Bluetooth で 62ms と出た。同じ S26 のスピーカーで 330ms あるので、
+    Bluetooth で 62ms はありえず、1拍後の約662ms が本当の値と見ている。そのため同期スタートで
+    S26 だけ曲が約0.6秒遅れ、ノリノリアシストが合わなかった)。
+   この値を使うのは、音の出口の見込みが読めない端末(outputLatency が無い・0)の時だけです。
 */
 const SYNC_LATENCY_WINDOW_MIN_MS = -150;
 
@@ -1928,8 +1939,13 @@ function refreshSyncPanel(){
 アプリが「今ピッを鳴らす」と決めてから、それがイヤホンから耳に届き、
 人が指で叩くまでの遅れです。
 
-    アプリがピッを鳴らす ─(Bluetoothの遅れ 0.1〜0.3秒)→ 耳に届く
-                                                        → 指で叩く
+    アプリがピッを鳴らす ─(音の出口の遅れ。Bluetooth ならその分も)→ 耳に届く
+                                                                  → 指で叩く
+
+⚠️ (v319)遅れの大半は「音の出口」の遅れです。v315 で音の出口のゆとりを大きめにしたので、
+   スピーカーでも約0.3秒あります(2026-12-06 のログ:GALAXY S26・XPERIA とも base 101ms + out 約220ms。
+   竹弘が測った ② は S26 330ms・XPERIA 344ms で、ほぼこの合計 + 叩き癖)。Bluetooth だとさらに大きくなります
+   (XPERIA の Bluetooth で out 約380ms)。答えの選び方は findSyncLatencyWindow のコメント。
 
 段③では、この遅れのぶんだけ**早く**曲を鳴らします(遠い人ほど早く家を
 出る)。すると全員の耳に、開始時刻ちょうどに届きます。
@@ -2636,7 +2652,13 @@ function finishSyncMeasure(){
     // 5回目から12回目の8回を使います(ならしの4回を捨てる)
     const used = syncMeasureTaps.slice(SYNC_LATENCY_WARMUP);
 
-    const result = computeSyncLatency(used,firstBeepMs,beatMs);
+    /*
+    (v319)答えを選ぶ範囲を、この端末の音の出口の見込みから決めます(findSyncLatencyWindow のコメント)。
+    v318 までは決め打ちの -150〜450ms で、Bluetooth の遅れが大きい時に1拍(600ms)前へ回り込んでいました。
+    */
+    const answerRange = findSyncLatencyWindow(beatMs);
+
+    const result = computeSyncLatency(used,firstBeepMs,beatMs,answerRange.minMs);
 
     syncState.latencyMs = result.latencyMs;
     syncState.latencySpreadMs = result.spreadMs;
@@ -2656,6 +2678,98 @@ function finishSyncMeasure(){
         "/ まとまり " + result.concentration.toFixed(2),
         "/ 各タップのずれ [" + result.eachMs.join(", ") + "]"
     );
+
+    /*
+    (v319)どの範囲から答えを選んだかも出します(ふつうのログ。消さなくてよい)。
+    「見込み」と答えの差が、その人の叩き癖と画面が指を感じるまでの遅れです(竹弘は S26・XPERIA のスピーカーで +9〜+23ms)。
+    */
+    console.log("同期モード ② 答えを選んだ範囲 : " + answerRange.note);
+
+}
+
+/**
+ * ② の答えを選ぶ範囲を決めます(v319)。
+ *
+ * 【なぜ範囲が要るのか】(SYNC_LATENCY_WINDOW_MIN_MS のコメントと同じ)
+ *
+ *   ピッは0.6秒ごとに鳴るので、「62ms 遅れて叩いた」のと「662ms 遅れて(1つ前のピッに)叩いた」は、
+ *   叩いた位置だけでは区別できません。どちらかを選ぶには、だいたいの遅れを別の所から知る必要があります。
+ *
+ * 【v319 の選び方 ―― 音の出口の見込みを真ん中に】
+ *
+ *   Chrome は、音の出口がどれだけ遅れるかの見込みを2つ教えてくれます。
+ *
+ *       deckAudioCtx.baseLatency   … Chrome が音を用意しておく量(ゆとり。v315 からは約0.1秒)
+ *       deckAudioCtx.outputLatency … そこからスピーカー・イヤホンに届くまで(Bluetooth だと大きい)
+ *
+ *   ② で測る遅れは、ほぼ「この2つの合計 + 叩き癖」です(2026-12-06 のログと竹弘の実測 2026-12-12:
+ *   S26 スピーカー 101 + 約220 = 約321 → 実測 330ms / XPERIA スピーカー 同じく約321 → 344ms)。
+ *   そこで、合計を真ん中にして前後に半拍(±300ms)の範囲から答えを選びます。
+ *   叩き癖(早めに叩く・画面が指を感じるまでの遅れ)は ±300ms よりずっと小さいので、正しい方が選ばれます。
+ *
+ *       例 S26 + Bluetooth:見込みが 640ms なら範囲は 340〜940ms → 62ms ではなく 662ms を選ぶ
+ *          スピーカー    :見込みが 321ms なら範囲は 21〜621ms → 330ms
+ *
+ * ⚠️ 見込みは「どちらの答えか」を選ぶためだけに使います。**値そのものは今までどおり指で測った値**です
+ *    (見込みは機種によって数十ms ずれることがあり、叩き癖も入らないため。③と打ち消し合うのは指で測った値)。
+ * ⚠️ outputLatency が無い・0 の端末では、見込みを当てにできないので、v318 までの決め打ちの範囲
+ *    (SYNC_LATENCY_WINDOW_MIN_MS から1拍ぶん)を使います。
+ * ⚠️ 見込みは測り終えた瞬間に1回だけ読みます(イヤホンをつなぎ替えると変わるため。測り直すとまた読む)。
+ *
+ * @param  {number} beatMs - ピッの間隔(ミリ秒)
+ * @return {{minMs:number, expectMs:number|null, note:string}}
+ *         minMs    … 範囲の下限(ここから1拍ぶんが範囲)
+ *         expectMs … 音の出口の見込み(ミリ秒。読めなかった時は null)
+ *         note     … 🐛 に出す説明の文字
+ */
+function findSyncLatencyWindow(beatMs){
+
+    const expect = readSyncOutputExpectMs();
+
+    if(expect === null){
+
+        const minMs = SYNC_LATENCY_WINDOW_MIN_MS;
+
+        return {
+            minMs: minMs,
+            expectMs: null,
+            note: "音の出口の見込みが読めないので、決め打ちの " + minMs + "〜" + (minMs + beatMs) + "ms"
+        };
+
+    }
+
+    const minMs = expect.totalMs - beatMs / 2;
+
+    return {
+        minMs: minMs,
+        expectMs: expect.totalMs,
+        note: "音の出口の見込み " + expect.totalMs + "ms(base " + expect.baseMs + "・out " + expect.outMs + ")の前後 " +
+              (beatMs / 2) + "ms → " + Math.round(minMs) + "〜" + Math.round(minMs + beatMs) + "ms"
+    };
+
+}
+
+/**
+ * 音の出口の見込み(baseLatency + outputLatency)をミリ秒で読みます(v319。findSyncLatencyWindow が使う)。
+ *
+ * baseLatency が無い端末では 0 として足します(outputLatency だけでも、どちらの答えかを選ぶには足りる)。
+ *
+ * @return {{baseMs:number, outMs:number, totalMs:number}|null} 読めない時(音の出口が無い・outputLatency が無い・0)は null
+ */
+function readSyncOutputExpectMs(){
+
+    if(!deckAudioCtx){ return null; }
+
+    const out = deckAudioCtx.outputLatency;
+
+    if(typeof out !== "number" || !isFinite(out) || out <= 0){ return null; }
+
+    const base = deckAudioCtx.baseLatency;
+
+    const baseMs = (typeof base === "number" && isFinite(base) && base > 0) ? Math.round(base * 1000) : 0;
+    const outMs = Math.round(out * 1000);
+
+    return { baseMs: baseMs, outMs: outMs, totalMs: baseMs + outMs };
 
 }
 
@@ -2680,24 +2794,32 @@ function finishSyncMeasure(){
  *    とんでもない位置になります。そこで、それぞれの位置を**時計の文字盤の
  *    上の点**だと考え、点の重心の向きを平均にします(円の平均)。
  *
- * ③ 平均を「ありえる範囲」(-150〜450ms)の中に置き直す
+ * ③ 平均を「ありえる範囲」(windowMinMs から1拍ぶん)の中に置き直す
  *
- *    SYNC_LATENCY_WINDOW_MIN_MS のコメント参照。
+ *    (v319)範囲は findSyncLatencyWindow が音の出口の見込みから決めて渡します。
+ *    渡さない時は、v318 までと同じ決め打ちの -150〜450ms(SYNC_LATENCY_WINDOW_MIN_MS のコメント)。
  *
  * ④ 平均からの1回ずつのずれで、最終的な値とばらつきを出す
  *
- * @param  {number[]} tapsMs      - 叩いた時刻(ミリ秒。performance.now() の物差し)
- * @param  {number}   firstBeepMs - 最初のピッが鳴った時刻(同じ物差し)
- * @param  {number}   beatMs      - ピッの間隔(ミリ秒)
+ * @param  {number[]} tapsMs        - 叩いた時刻(ミリ秒。performance.now() の物差し)
+ * @param  {number}   firstBeepMs   - 最初のピッが鳴った時刻(同じ物差し)
+ * @param  {number}   beatMs        - ピッの間隔(ミリ秒)
+ * @param  {number}   [windowMinMs] - 答えを選ぶ範囲の下限(v319。省くと SYNC_LATENCY_WINDOW_MIN_MS)
  * @return {{latencyMs:number, spreadMs:number, concentration:number, eachMs:number[]}}
  *         latencyMs     … 遅延(整数)
  *         spreadMs      … ばらつき(標準偏差。整数)
  *         concentration … 位置のまとまり具合(1なら完全に揃っている、0ならバラバラ)
  *         eachMs        … 1回ずつの遅れ(整数。ログ用)
  */
-function computeSyncLatency(tapsMs,firstBeepMs,beatMs){
+function computeSyncLatency(tapsMs,firstBeepMs,beatMs,windowMinMs){
 
-    const result = computeSyncTapPhase(tapsMs,firstBeepMs,beatMs,SYNC_LATENCY_WINDOW_MIN_MS);
+    /*
+    typeof … 値の種類を文字で返す命令です。渡されなかった引数は undefined なので、"number" ではありません。
+    isFinite … 数として使える値か(無限大や NaN ではないか)を確かめます。
+    */
+    const minMs = (typeof windowMinMs === "number" && isFinite(windowMinMs)) ? windowMinMs : SYNC_LATENCY_WINDOW_MIN_MS;
+
+    const result = computeSyncTapPhase(tapsMs,firstBeepMs,beatMs,minMs);
 
     return {
         latencyMs: Math.round(result.phaseMs),
@@ -2779,7 +2901,7 @@ function computeSyncTapPhase(tapsMs,refMs,periodMs,windowMinMs){
         ? Math.sqrt(sumCos * sumCos + sumSin * sumSin) / phases.length
         : 0;
 
-    // ③ ありえる範囲(②なら -150〜450ms)の中へ置き直します
+    // ③ ありえる範囲(②なら findSyncLatencyWindow が決めた範囲。v318 までは -150〜450ms)の中へ置き直します
     while(center < windowMinMs){ center += beatMs; }
     while(center >= windowMinMs + beatMs){ center -= beatMs; }
 
