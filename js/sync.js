@@ -21,7 +21,7 @@
  📘 **仕様の全文は CLAUDE.md の「追加1」の中の「✅✅ 2026-09-22
     竹弘と詰めた仕様」が正**です。ここには作りの要点だけ書きます。
 
- 経緯 → devlog/同期モード.md(段②〜段④・実機テスト。v319 の ② の答えを選ぶ範囲も)。しくみの図解は docs/sync-mode.html
+ 経緯 → devlog/同期モード.md(段②〜段④・実機テスト。v319・v320 の ② の答えを選ぶ範囲も)。しくみの図解は docs/sync-mode.html
 
 ----------------------------------------------------------------------
 
@@ -424,14 +424,20 @@ const SYNC_LATENCY_LEAD_SEC = 0.6;
               わずかに早く叩く癖があります)
      450ms … 遅いBluetoothイヤホン(一般に0.1〜0.3秒程度)にも十分な余裕
 
-⚠️⚠️ (v319)**この決め打ちの範囲は、今は「予備」です。** ふだんは findSyncLatencyWindow が、
-   音の出口の見込み(baseLatency + outputLatency)を真ん中にした範囲を選びます。
-   v315 で音の出口のゆとりを大きめにしてから、スピーカーでも約0.3秒・Bluetooth では
+⚠️⚠️ (v320)**今は「音の出口の見込みから数えた」範囲です。** findSyncLatencyWindow が、
+   Chrome の教える見込み(baseLatency + outputLatency)の分だけ、この範囲を後ろへずらします。
+       範囲 = 見込み − 150ms 〜 見込み + 450ms
+   -150 と 450 の意味は上のまま(早めに叩く癖 / **Chrome が見込みに入れていない** Bluetooth の遅れ)。
+   見込みが読めない端末(outputLatency が無い・0)では、見込み 0 として v318 までと同じ -150〜450ms。
+
+   【経緯】v315 で音の出口のゆとりを大きめにしてから、スピーカーでも約0.3秒・Bluetooth では
    0.6秒を超える端末が出て、450ms を超えた分が1拍(600ms)前へ回り込んでいました
    (竹弘の実機 2026-12-12:S26 + Bluetooth で 62ms と出た。同じ S26 のスピーカーで 330ms あるので、
     Bluetooth で 62ms はありえず、1拍後の約662ms が本当の値と見ている。そのため同期スタートで
     S26 だけ曲が約0.6秒遅れ、ノリノリアシストが合わなかった)。
-   この値を使うのは、音の出口の見込みが読めない端末(outputLatency が無い・0)の時だけです。
+   v319 は「見込みの前後 ±300ms」にしたが、**S26 の Chrome は Bluetooth の遅れを outputLatency に入れない**
+   ことが分かった(v319 の実機:Bluetooth でも out 216〜224ms のまま・測った値は 603ms で、範囲 25〜625ms の
+   上の端の 22ms 手前でたまたま通った。662ms なら v319 でも 62ms になっていた)。→ v320 で今の形にした
 */
 const SYNC_LATENCY_WINDOW_MIN_MS = -150;
 
@@ -1945,7 +1951,8 @@ function refreshSyncPanel(){
 ⚠️ (v319)遅れの大半は「音の出口」の遅れです。v315 で音の出口のゆとりを大きめにしたので、
    スピーカーでも約0.3秒あります(2026-12-06 のログ:GALAXY S26・XPERIA とも base 101ms + out 約220ms。
    竹弘が測った ② は S26 330ms・XPERIA 344ms で、ほぼこの合計 + 叩き癖)。Bluetooth だとさらに大きくなります
-   (XPERIA の Bluetooth で out 約380ms)。答えの選び方は findSyncLatencyWindow のコメント。
+   (XPERIA の Bluetooth で out 約380ms。S26 は Bluetooth でも out が変わらないまま、② は 603ms)。
+   答えの選び方は findSyncLatencyWindow のコメント。
 
 段③では、この遅れのぶんだけ**早く**曲を鳴らします(遠い人ほど早く家を
 出る)。すると全員の耳に、開始時刻ちょうどに届きます。
@@ -2653,7 +2660,7 @@ function finishSyncMeasure(){
     const used = syncMeasureTaps.slice(SYNC_LATENCY_WARMUP);
 
     /*
-    (v319)答えを選ぶ範囲を、この端末の音の出口の見込みから決めます(findSyncLatencyWindow のコメント)。
+    (v319・v320)答えを選ぶ範囲を、この端末の音の出口の見込みから決めます(findSyncLatencyWindow のコメント)。
     v318 までは決め打ちの -150〜450ms で、Bluetooth の遅れが大きい時に1拍(600ms)前へ回り込んでいました。
     */
     const answerRange = findSyncLatencyWindow(beatMs);
@@ -2682,39 +2689,53 @@ function finishSyncMeasure(){
     /*
     (v319)どの範囲から答えを選んだかも出します(ふつうのログ。消さなくてよい)。
     「見込み」と答えの差が、その人の叩き癖と画面が指を感じるまでの遅れです(竹弘は S26・XPERIA のスピーカーで +9〜+23ms)。
+    差が数百ms あれば、見込みに入っていない Bluetooth の遅れです(v319 の実機:S26 + Bluetooth で 見込み 325 → 603ms)。
     */
     console.log("同期モード ② 答えを選んだ範囲 : " + answerRange.note);
 
 }
 
 /**
- * ② の答えを選ぶ範囲を決めます(v319)。
+ * ② の答えを選ぶ範囲を決めます(v319 で作り、v320 で範囲の置き方を直した)。
  *
  * 【なぜ範囲が要るのか】(SYNC_LATENCY_WINDOW_MIN_MS のコメントと同じ)
  *
  *   ピッは0.6秒ごとに鳴るので、「62ms 遅れて叩いた」のと「662ms 遅れて(1つ前のピッに)叩いた」は、
  *   叩いた位置だけでは区別できません。どちらかを選ぶには、だいたいの遅れを別の所から知る必要があります。
  *
- * 【v319 の選び方 ―― 音の出口の見込みを真ん中に】
+ * 【選び方 ―― v318 までの範囲を、音の出口の見込みの分だけ後ろへずらす(v320)】
  *
  *   Chrome は、音の出口がどれだけ遅れるかの見込みを2つ教えてくれます。
  *
  *       deckAudioCtx.baseLatency   … Chrome が音を用意しておく量(ゆとり。v315 からは約0.1秒)
- *       deckAudioCtx.outputLatency … そこからスピーカー・イヤホンに届くまで(Bluetooth だと大きい)
+ *       deckAudioCtx.outputLatency … そこからスピーカー・イヤホンに届くまで
  *
- *   ② で測る遅れは、ほぼ「この2つの合計 + 叩き癖」です(2026-12-06 のログと竹弘の実測 2026-12-12:
+ *   ② で測る遅れは、スピーカーなら、ほぼ「この2つの合計 + 叩き癖」です(2026-12-06 のログと竹弘の実測 2026-12-12:
  *   S26 スピーカー 101 + 約220 = 約321 → 実測 330ms / XPERIA スピーカー 同じく約321 → 344ms)。
- *   そこで、合計を真ん中にして前後に半拍(±300ms)の範囲から答えを選びます。
- *   叩き癖(早めに叩く・画面が指を感じるまでの遅れ)は ±300ms よりずっと小さいので、正しい方が選ばれます。
  *
- *       例 S26 + Bluetooth:見込みが 640ms なら範囲は 340〜940ms → 62ms ではなく 662ms を選ぶ
- *          スピーカー    :見込みが 321ms なら範囲は 21〜621ms → 330ms
+ *   ⚠️ ただし Bluetooth の遅れは、**端末によって見込みに入ったり入らなかったりします**。
+ *       XPERIA … Bluetooth にすると out が 約220 → 約380ms に増える(入る)
+ *       S26    … Bluetooth でも out は 216〜224ms のまま(入らない)。測った値は 603ms(v319 の実機)
+ *
+ *   そこで、範囲は見込みを基準に「見込み − 150ms 〜 見込み + 450ms」にします。
+ *   −150 と +450 は v318 までの決め打ちの範囲と同じ数です(SYNC_LATENCY_WINDOW_MIN_MS のコメント):
+ *       −150ms … 早めに叩く癖の分
+ *       +450ms … Chrome が見込みに入れていない Bluetooth の遅れの分(一般に0.1〜0.3秒。余裕を見て)
+ *
+ *       例 S26 + Bluetooth:見込み 325ms(Bluetooth が入っていない)→ 範囲 175〜775ms → 603ms・662ms を選ぶ
+ *          S26 スピーカー :見込み 321ms → 範囲 171〜771ms → 330ms
+ *          XPERIA + Bluetooth:見込み 481ms(入っている)→ 範囲 331〜931ms → 500ms 前後
+ *
+ *   (v319 は「見込みの前後 ±300ms」でした。S26 のように Bluetooth が見込みに入らない端末では、上の余裕が
+ *    300ms しかなく、603ms は範囲 25〜625ms の上の端の 22ms 手前でたまたま通っただけでした)
  *
  * ⚠️ 見込みは「どちらの答えか」を選ぶためだけに使います。**値そのものは今までどおり指で測った値**です
  *    (見込みは機種によって数十ms ずれることがあり、叩き癖も入らないため。③と打ち消し合うのは指で測った値)。
- * ⚠️ outputLatency が無い・0 の端末では、見込みを当てにできないので、v318 までの決め打ちの範囲
- *    (SYNC_LATENCY_WINDOW_MIN_MS から1拍ぶん)を使います。
+ * ⚠️ outputLatency が無い・0 の端末では、見込みを 0 として、v318 までと同じ -150〜450ms を使います。
  * ⚠️ 見込みは測り終えた瞬間に1回だけ読みます(イヤホンをつなぎ替えると変わるため。測り直すとまた読む)。
+ * ⚠️ それでも、見込みに入らない Bluetooth の遅れが 450ms を超える端末では、1拍前へ回り込みます
+ *    (ピッが0.6秒ごとである限り、叩いた位置だけでは区別できない)。その時は値が前回より大きく変わったという
+ *    知らせ(SYNC_LATENCY_PREV_WARN_MS)や、みんなで走った時のずれで気づくことになります。
  *
  * @param  {number} beatMs - ピッの間隔(ミリ秒)
  * @return {{minMs:number, expectMs:number|null, note:string}}
@@ -2738,13 +2759,15 @@ function findSyncLatencyWindow(beatMs){
 
     }
 
-    const minMs = expect.totalMs - beatMs / 2;
+    // (v320)v318 までの範囲(-150〜450ms)を、見込みの分だけ後ろへずらします
+    const minMs = expect.totalMs + SYNC_LATENCY_WINDOW_MIN_MS;
 
     return {
         minMs: minMs,
         expectMs: expect.totalMs,
-        note: "音の出口の見込み " + expect.totalMs + "ms(base " + expect.baseMs + "・out " + expect.outMs + ")の前後 " +
-              (beatMs / 2) + "ms → " + Math.round(minMs) + "〜" + Math.round(minMs + beatMs) + "ms"
+        note: "音の出口の見込み " + expect.totalMs + "ms(base " + expect.baseMs + "・out " + expect.outMs + ")から " +
+              SYNC_LATENCY_WINDOW_MIN_MS + "〜+" + (SYNC_LATENCY_WINDOW_MIN_MS + beatMs) + "ms → " +
+              Math.round(minMs) + "〜" + Math.round(minMs + beatMs) + "ms"
     };
 
 }
