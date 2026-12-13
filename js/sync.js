@@ -206,6 +206,52 @@
 
 ----------------------------------------------------------------------
 
+【v327 🎯 精度を高める(音で合わせるリハーサル)】(5-3d節)
+
+ 竹弘の実機(2026-12-13 v324〜v326)で分かったこと:
+
+     「鳴り始めが揃わないと、合っているかを確かめられない」
+     「光の点滅では合わせられない(XPERIA は画面の応答も遅い)」
+     → 合わせる人は、走る時と同じイヤホンで、リードのカチッと自分のカチッを
+       **音で**聴き比べて合わせる微調整(リハーサル)が要る
+
+ → ④の「👀 みんなの拍を見比べる」の下に「🎯 精度を高める(音で合わせる)」
+   (合わせる人だけ)。押すと全画面になり、イヤホンから自分の音が2拍に1回鳴ります。
+   リードは今の「🔊 もう一度カチッを鳴らす」でスピーカーから鳴らします(Bluetooth は切ったまま)。
+   「タタン」と2つに聞こえたら ◀ ▶ で動かし、1つの「タン」になったら「決定」。
+   作る前の資料:docs/sync-rehearsal.html(竹弘の答え Q1〜Q5 は 2026-12-14)
+
+ ---- 自分の音を鳴らす時刻(なぜこれで「走る時の拍」が聞こえるのか) ----
+
+     鳴らす時刻 = みんなの基準(③)+ 聴き合わせる音の間隔 × k − 遅延(②)
+
+ 曲を送り出す式(scheduleSyncStart)と同じ形です。②の遅延の分だけ早く鳴らすので、
+ イヤホンから耳に届くのは「③の基準 + 間隔 × k」= 走る時に曲の拍が耳に届く瞬間です。
+ ②と③の叩き癖が少し違う分(10〜30ms)と、スマホ・イヤホンが申告しない音の遅れの分だけ、
+ リードのカチッからずれて聞こえます。そのずれを耳で直すのが、このリハーサルです。
+
+ ◀ ▶ で動かすのは、👀 のパッドと同じ「③の位置から ±◯ms」(syncAnchorNudgeMs)です。
+ スタート・再開・アシストは全部この基準から計算するので、一緒に動きます。
+ 値は今回だけです(③をやり直したら0。竹弘の答え Q3)。DB には残しません。
+
+ ⚠️ 聴き合わせる音の間隔(getSyncSharedPeriodMs。ピッチ 140 以上なら2拍)ごとに鳴らします。
+    リードのカチッと同じ間隔なので、半拍ずれた所で「合った」と取り違えません。
+ ⚠️ **画面は光らせません。** 目で合わせると、また機種ごとの光の遅れが入るためです
+    (②の「ピッに合わせて画面を光らせない」と同じ考え方)。
+ ⚠️ 自分の音は「🔇 OFF / 🥁 カチッ / 📻 ピッ」から選べます(竹弘の答え Q2:「3つのスマホを
+    並べての試験の際、右耳と左耳で違う音の方が確認しやすい場合があり、切り替えて確認してました」)。
+    初めはカチッ。選んだ音は、アプリを閉じるまで覚えておきます(DB には残さない)。
+ ⚠️ 音の時計への予約は、③のリードのカチッ(scheduleSyncClockBeeps)と同じやり方です
+    (鳴らすたびに「音の時計 − 指の時計」を測り直し、いちばん大きい値を使う)。
+    ②の遅延も同じ物差しで測っているので、物差しをそろえないと、その差の分だけずれます
+    (sampleSyncClockOffset の ⚠️⚠️)。
+ ⚠️ 新しい伸び縮み(js/stretch.js)の遅れは足しません。曲は部品を通るので足しますが
+    (getSyncStretchLatencyMs)、このカチッ・ピッは部品を通らず、走る時のアシストのカチッも
+    部品を通らずに曲の拍へ合わせて鳴るためです。
+ ⚠️ 下の帯の「<」は「やめる」と同じです(開いた時の値に戻して閉じる。js/back-guard.js)。
+
+----------------------------------------------------------------------
+
 【v232 音の出口と消音】
 
  竹弘の実機の確認(2026-10-12。アプリは v231 のまま)で、時刻を合わせたい
@@ -567,6 +613,16 @@ const SYNC_LAMP_FLASH_MS = 160;
 */
 const SYNC_NUDGE_SMALL_MS = 10;
 const SYNC_NUDGE_LARGE_MS = 50;
+
+/*
+【v327】🎯 精度を高める で、開いてから最初の音を鳴らすまで、最低これだけ待ちます(ms)。
+
+音の時計と指の時計の対応は「測ったうちのいちばん大きい値」を使います(sampleSyncClockOffset)。
+開いた直後は測った回数が少なく、まだ小さい値かもしれません。見回りは SYNC_TEMPO_TIMER_MS(25ms)
+ごとなので、0.5秒待てば20回ほど測れて、最初の音から正しい時刻で鳴らせます。
+(③のリードのカチッが「押してから1秒後」に始まるのと同じ考え方。SYNC_CLOCK_LEAD_SEC)
+*/
+const SYNC_REHEARSAL_LEAD_MS = 500;
 
 /*
 拍合わせ画面のモニタに、印を何周期ぶん見せるか(中央の線から左右それぞれ)。
@@ -1105,6 +1161,18 @@ let syncAnchorNudgeMs = 0;
 // 拍合わせ画面のモニタを描き続ける係(requestAnimationFrame の受付番号。v229)
 let syncFlowRafId = 0;
 
+/*
+【v327】🎯 精度を高める(音で合わせるリハーサル)の、いまの状態。閉じている間は null。
+中身は openSyncRehearsal が作ります(そこのコメントに1つずつ説明があります)。
+*/
+let syncRehearsal = null;
+
+/*
+【v327】🎯 で鳴らす自分の音。"click"(🥁 カチッ)/ "beep"(📻 ピッ)/ "off"(🔇 鳴らさない)。
+初めはカチッ(リードと同じ音)。選んだ音は、アプリを閉じるまで覚えておきます(DB には残さない)。
+*/
+let syncRehearsalSound = "click";
+
 // 叩いた時刻の並び
 let syncClockTaps = [];
 
@@ -1439,6 +1507,39 @@ const syncBeatLeadBoxEl = document.getElementById("sync-beat-lead-box");
 const syncBeatReplayBtn = document.getElementById("sync-beat-replay-btn");
 const syncBeatCloseBtn = document.getElementById("sync-beat-close-btn");
 
+/*
+【v327】🎯 精度を高める(音で合わせるリハーサル)。④のボタンと、#sync-panel の中の全画面です。
+
+    #sync-rh-open-btn     … ④の「🎯 精度を高める(音で合わせる)」(合わせる人だけ)
+    #sync-rh-open-note    … その下の一言
+    #sync-rehearsal-screen … 全画面(👀 の画面と同じ作り。光る縁は無い)
+    #sync-rh-lead         … 画面の上の一言(何と何を聴き比べるか。選んだ音で変わる)
+    #sync-rh-mon-bpm      … モニタの右上の「BPM75」
+    #sync-rh-value        … モニタの大きな数字(③の位置から −20ms など)
+    #sync-rh-mark         … メーターの「今の位置」の印
+    #sync-rh-caption      … メーターの下の一言
+    .sync-rh-sound        … 🔇 OFF / 🥁 カチッ / 📻 ピッ(data-rh-sound に "off" / "click" / "beep")
+    #sync-rh-note         … 音のボタンの下の知らせ(3分で止めた等。ふだんは空)
+    .sync-nudge-pad       … パッド(data-rh-nudge に動かす量。見た目は 👀 のパッドと同じ)
+    #sync-rh-decide-btn   … 決定
+    #sync-rh-reset-btn    … ③の位置に戻す
+    #sync-rh-cancel-btn   … やめる
+*/
+const syncRehearsalOpenBtn = document.getElementById("sync-rh-open-btn");
+const syncRehearsalOpenNoteEl = document.getElementById("sync-rh-open-note");
+const syncRehearsalScreenEl = document.getElementById("sync-rehearsal-screen");
+const syncRehearsalLeadEl = document.getElementById("sync-rh-lead");
+const syncRehearsalMonBpmEl = document.getElementById("sync-rh-mon-bpm");
+const syncRehearsalValueEl = document.getElementById("sync-rh-value");
+const syncRehearsalMarkEl = document.getElementById("sync-rh-mark");
+const syncRehearsalCaptionEl = document.getElementById("sync-rh-caption");
+const syncRehearsalSoundEls = document.querySelectorAll("#sync-rehearsal-screen .sync-rh-sound");
+const syncRehearsalNoteEl = document.getElementById("sync-rh-note");
+const syncRehearsalPadEls = document.querySelectorAll("#sync-rehearsal-screen .sync-nudge-pad");
+const syncRehearsalDecideBtn = document.getElementById("sync-rh-decide-btn");
+const syncRehearsalResetBtn = document.getElementById("sync-rh-reset-btn");
+const syncRehearsalCancelBtn = document.getElementById("sync-rh-cancel-btn");
+
 const syncCountdownTargetEl = document.getElementById("sync-countdown-target");
 const syncCountdownRestEl = document.getElementById("sync-countdown-rest");
 const syncCountdownPlanEl = document.getElementById("sync-countdown-plan");
@@ -1762,6 +1863,12 @@ function closeSyncPanel(){
 
     // 拍合わせ画面も閉じます(v229。画面が隠れた後まで光り続けないように)
     closeSyncBeatScreen();
+
+    /*
+    【v327】🎯 の全画面も閉じます(自分の音を止める)。「決定」を押さずに閉じたので、
+    開いた時の値に戻します(ふつうは「<」で 🎯 が先に閉じるので、ここでは開いていません)。
+    */
+    cancelSyncRehearsal("同期モードの画面を閉じた");
 
     // 出口を休ませない信号も止めます(v232。もう時刻を合わせる音は無いため)
     stopSyncKeepAwake();
@@ -3877,6 +3984,9 @@ function redoSyncClock(){
     // 基準が無いと拍合わせ画面は使えないので、開いていたら閉じます(v229)
     closeSyncBeatScreen();
 
+    // 【v327】🎯 の全画面も同じ(ふつうは全画面で ③ のボタンが隠れているので、開いていません)
+    cancelSyncRehearsal("③を合わせ直す");
+
     // 「眠ったか」の点検の控えも捨てます(v227)
     syncAnchorWallOffsetMs = 0;
     syncDriftLogged = false;
@@ -4623,8 +4733,14 @@ function refreshSyncStartStep(){
 
     refreshSyncReplayBox(counting);
 
+    // 【v327】合わせる人だけの「🎯 精度を高める(音で合わせる)」(リードには出さない)
+    refreshSyncRehearsalOpenBtn(counting);
+
     // 拍合わせ画面が開いていれば、その中の見た目も今の状態に合わせます
     refreshSyncBeatScreen();
+
+    // 【v327】🎯 の全画面が開いていれば、その中の見た目も(閉じていれば何もしない)
+    refreshSyncRehearsalScreen();
 
     if(syncStartGuideEl){
 
@@ -5224,13 +5340,20 @@ function refreshSyncReplayBox(counting){
 
     }
 
+    /*
+    【v327】合わせる人の「🎯 精度を高める」でも、このカチッを聴いて合わせます
+    (竹弘の答え Q4:今の「もう一度カチッを鳴らす」をそのまま使う)。それが分かる文にしました。
+    v326 までの2行目「その人は ③ の「合わせ直す」で叩き直します」は、合わせる人への説明なので外しました
+    (👀 の画面の下に、同じことが書いてある)。
+    */
     if(syncReplayNoteEl){
 
         syncReplayNoteEl.innerHTML = replaying
-            ? "合わせ直す人が叩き終わったら<br>止めてください"
+            ? "合わせる人が終わったら<br>止めてください"
             : (syncState.replayNotice ||
-               "光り方が合わない人がいたら押してください。<br>" +
-               "その人は ③ の「合わせ直す」で叩き直します");
+               "🎯 で音を合わせる人や、<br>" +
+               "光り方が合わない人がいたら、<br>" +
+               "押してください");
 
     }
 
@@ -8170,6 +8293,677 @@ function handleSyncKeepAwakeVisibility(){
 
 
 // ==========================================================
+// 5-3d. 🎯 精度を高める(音で合わせるリハーサル)(v327)
+// ==========================================================
+/*
+📘 何をする画面か・なぜこの時刻に鳴らすのかは、冒頭の【v327 🎯 精度を高める】。
+
+【流れ】(合わせる人のスマホ)
+
+    ④の「🎯 精度を高める(音で合わせる)」→ openSyncRehearsal
+        → 全画面を出して、見回り係(scheduleSyncRehearsalSounds)を 25ms ごとに動かす
+        → 自分の音を、聴き合わせる音の間隔ごとにイヤホンへ鳴らす
+    ◀ 50 / ◀ 10 / ▶ 10 / ▶ 50 → nudgeSyncRehearsal(👀 のパッドと同じ「③の位置から ±◯ms」を動かす)
+    🔇 OFF / 🥁 カチッ / 📻 ピッ → setSyncRehearsalSound
+    「決定」→ decideSyncRehearsal(今の値のまま閉じる)
+    「③の位置に戻す」→ resetSyncRehearsalNudge(0 に。画面は開いたまま)
+    「やめる」・下の帯の「<」→ cancelSyncRehearsal(開いた時の値に戻して閉じる)
+
+【音の通り道】
+
+    カチッ(click.wav)→ カチッの音量つまみ ┐
+    ピッ(発振器)    → ピッの音量つまみ   ┴→ この回の通り道(bus)→ 音の出口
+
+ 通り道(bus)は、開いた時と音を選び直した時に作り直します。古い通り道は外す(disconnect)ので、
+ もう予約してあった音(最大 0.12秒先まで)も、その瞬間に聞こえなくなります
+ (🔇 OFF を押したのに、もう1つ鳴ってしまう、を防ぐため)。
+
+ ⚠️ 🔈 の消音中でも鳴らします。竹弘が自分で押して鳴らす音で、聞こえなければ合わせられないためです
+    (②のピッ・③のリードのカチッと同じ考え方)。
+*/
+
+/**
+ * 🎯 の全画面が開いているか(v327)。js/back-guard.js(下の帯の「<」)からも呼びます。
+ */
+function isSyncRehearsalOpen(){
+
+    return !!syncRehearsal && !!syncRehearsalScreenEl && syncRehearsalScreenEl.style.display !== "none";
+
+}
+
+/**
+ * ④の「🎯 精度を高める(音で合わせる)」と、その下の一言を、見せるか隠すかを決めます(v327)。
+ *
+ * 見せるのは、④が出ていて、カウントダウン中でなく、このスマホが**合わせる人**の時です。
+ * リードは基準なので、聴き比べる相手がいません(竹弘の答え Q1・docs/sync-rehearsal.html の6章)。
+ * リードには、代わりに「🔊 もう一度カチッを鳴らす」が出ます(refreshSyncReplayBox)。
+ *
+ * @param {boolean} counting - カウントダウン中か
+ */
+function refreshSyncRehearsalOpenBtn(counting){
+
+    const startShown = !!syncStepStartEl && syncStepStartEl.style.display !== "none";
+
+    const visible = startShown && !counting && !isSyncLeadPhone() && syncAnchorPerfMs !== null;
+
+    if(syncRehearsalOpenBtn){ syncRehearsalOpenBtn.style.display = visible ? "" : "none"; }
+    if(syncRehearsalOpenNoteEl){ syncRehearsalOpenNoteEl.style.display = visible ? "" : "none"; }
+
+}
+
+/**
+ * 🎯 の全画面を開いて、自分の音を鳴らし始めます(④のボタン。v327)。
+ *
+ * ⚠️ ボタンを押した瞬間(人の操作の中)に呼ぶこと。音の出口を起こす(resumeDeckAudio)のが
+ *    断られないようにするためです。
+ */
+function openSyncRehearsal(){
+
+    if(!syncRehearsalScreenEl || syncRehearsal){ return; }
+
+    // ③が決まっていないと基準が無いので、開きません(ボタンも④の中にしかない)
+    if(syncAnchorPerfMs === null || syncAnchorTapPerfMs === null || !syncState.clockDecided){ return; }
+
+    // ②の遅延が無いと、いつ鳴らせばよいか決められません(④が出ていれば、ふつうは決まっている)
+    if(syncState.latencyMs === null){ return; }
+
+    // リードとカウントダウン中は、ボタンを出していませんが念のため
+    if(isSyncLeadPhone() || syncCountdown){ return; }
+
+    // 音の出口を用意して、眠っていたら起こします(人の操作の中で)
+    ensureDeckAudioGraph();
+    resumeDeckAudio();
+
+    if(!deckAudioCtx){ return; }
+
+    // 出口を休ませない信号が止まっていたら、ここで流し始めます(v232。ふつうは何もしない)
+    startSyncKeepAwake();
+
+    // カチッの音源(click.wav)。読み込みは js/metronome.js に任せます(読み込み済みなら何もしない)
+    loadMetronomeClick();
+
+    // 【v242】眠って指の時計が止まっていたら、基準をその分戻してから鳴らします
+    fixSyncAnchorAfterSleep("🎯 精度を高める");
+
+    const nowPerfMs = performance.now();
+
+    syncRehearsal = {
+
+        // 開いた時の「③の位置から ±◯ms」。「やめる」と「<」はここへ戻します
+        startNudgeMs: syncAnchorNudgeMs,
+
+        // 開いた瞬間(ログ用)
+        openedPerfMs: nowPerfMs,
+
+        /*
+        この時刻(指の時計)より後の音だけ鳴らします。開いた直後は SYNC_REHEARSAL_LEAD_MS 待ちます
+        (その間に、音の時計と指の時計の対応を何回も測っておく)。音を選び直した時は「今」にします。
+        */
+        soundFromPerfMs: nowPerfMs + SYNC_REHEARSAL_LEAD_MS,
+
+        // 鳴らし始めた時刻(3分で止める保険の起点。音を選び直したら、そこからまた3分)
+        soundStartPerfMs: nowPerfMs,
+
+        // 音の時計 − 指の時計 の、これまでで一番大きい値(秒。scheduleSyncClockBeeps と同じ測り方)
+        offsetMaxSec: -Infinity,
+
+        /*
+        最後に予約した音の時刻(音の時計の秒)。見回りのたびに「次に鳴らす音」を基準から数え直すので、
+        同じ音を2回予約しないための目印です(scheduleSyncRehearsalSounds の【同じ音を2回鳴らさない】)。
+        */
+        lastAtCtxSec: -Infinity,
+
+        // 見回り係(setInterval の受付番号)
+        timerId: 0,
+
+        // この回の音の通り道(renewSyncRehearsalBus が作る)
+        bus: null,
+        clickLevel: null,
+        beepLevel: null,
+
+        // 鳴らした音の数(🐛のログ用)
+        soundCount: 0,
+
+        // 3分たって音を止めたか(止めている間は鳴らさない。音のボタンを押すと、また鳴る)
+        limitStopped: false,
+
+        // 音のボタンの下に出す知らせ(ふだんは空)
+        notice: ""
+
+    };
+
+    renewSyncRehearsalBus();
+
+    syncRehearsalScreenEl.style.display = "flex";
+
+    // 前に開いた時のスクロール位置が残らないよう、先頭に戻します
+    const inner = syncRehearsalScreenEl.querySelector(".sync-beat-inner");
+
+    if(inner){ inner.scrollTop = 0; }
+
+    refreshSyncRehearsalScreen();
+
+    syncRehearsal.timerId = setInterval(scheduleSyncRehearsalSounds,SYNC_TEMPO_TIMER_MS);
+
+    scheduleSyncRehearsalSounds();
+
+    console.log(
+        "同期モード ④ 🎯 精度を高める を開きました :",
+        "自分の音 " + describeSyncRehearsalSound(syncRehearsalSound),
+        "/ 間隔 " + getSyncSharedPeriodMs().toFixed(1) + "ms",
+        "/ 遅延 " + syncState.latencyMs + "ms ぶん早く鳴らす",
+        "/ ③の位置から " + formatSyncSignedMs(syncAnchorNudgeMs)
+    );
+
+}
+
+/**
+ * 🎯 の音の通り道(bus)を作り直します(v327。上の【音の通り道】)。
+ *
+ * 古い通り道は外すので、もう予約してあった音も、その瞬間に聞こえなくなります。
+ * 開いた時・音を選び直した時・閉じる時(作り直さずに外すだけ)に使います。
+ *
+ * @param {boolean} [onlyRelease] - true なら外すだけで、新しく作らない(閉じる時)
+ */
+function renewSyncRehearsalBus(onlyRelease){
+
+    const rh = syncRehearsal;
+
+    if(!rh){ return; }
+
+    if(rh.bus){
+
+        /*
+        disconnect() は「この部品から先へのつながりを全部外す」命令です。外した瞬間から、
+        この通り道に流れてくる音(予約済みのカチッ・ピッ)は、どこにも届かなくなります。
+        try を付けるのは、もう外れていた時に投げられるエラーで、閉じる処理が止まらないためです。
+        */
+        try{ rh.bus.disconnect(); }
+        catch(error){ /* もう外れていた。何もしなくてよい */ }
+
+    }
+
+    rh.bus = null;
+    rh.clickLevel = null;
+    rh.beepLevel = null;
+
+    // 前の通り道で予約した音は聞こえなくなったので、「最後に予約した音」も忘れます
+    rh.lastAtCtxSec = -Infinity;
+
+    if(onlyRelease || !deckAudioCtx){ return; }
+
+    rh.bus = deckAudioCtx.createGain();
+    rh.bus.gain.value = 1;
+    rh.bus.connect(deckAudioCtx.destination);
+
+    // 大きさは、走る時のノリノリアシストのカチッ・ピッと同じにします(js/metronome.js の値を借りる)
+    rh.clickLevel = deckAudioCtx.createGain();
+    rh.clickLevel.gain.value = METRONOME_GAIN_CLICK;
+    rh.clickLevel.connect(rh.bus);
+
+    rh.beepLevel = deckAudioCtx.createGain();
+    rh.beepLevel.gain.value = METRONOME_GAIN_BEEP;
+    rh.beepLevel.connect(rh.bus);
+
+}
+
+/**
+ * 見回りのたびに、少し先までの自分の音を予約します(v327。25ms ごと)。
+ *
+ * 【鳴らす時刻】(冒頭の【v327 🎯 精度を高める】)
+ *
+ *     k番目の音(指の時計) = みんなの基準 + 聴き合わせる音の間隔 × k − 遅延(②)
+ *     音の時計の時刻       = 上の値(秒)+ 音の時計 − 指の時計 のいちばん大きい値
+ *
+ * 【同じ音を2回鳴らさない】
+ *
+ * 見回りのたびに「次の音」を基準から数え直します(基準は ◀ ▶ で動くため)。
+ * 動かす前の時刻でもう予約してあった音と、動かした後の同じ番号の音は、間隔の半分より近いので、
+ * 「最後に予約した音から間隔の半分以内」の音は予約しません。動かした量は次の音から効きます。
+ * (◀ ▶ で動かせるのは、間隔の半分まで。getSyncNudgeLimitMs)
+ */
+function scheduleSyncRehearsalSounds(){
+
+    const rh = syncRehearsal;
+
+    if(!rh || !deckAudioCtx){ return; }
+
+    /*
+    基準が無くなった・カウントダウンが始まった時は、閉じます(ふつうは起きません。
+    この画面は全画面なので、開いている間は ③の「合わせ直す」も時刻ボタンも押せないため)。
+    */
+    if(syncAnchorPerfMs === null || syncState.latencyMs === null || syncCountdown){
+
+        cancelSyncRehearsal("基準が無くなった・カウントダウンが始まった");
+
+        return;
+
+    }
+
+    // 音の時計と指の時計の対応を、見回りのたびに測って、いちばん大きい値を使います(③のリードと同じ)
+    const offsetSec = sampleSyncClockOffset();
+
+    if(offsetSec !== null && offsetSec > rh.offsetMaxSec){ rh.offsetMaxSec = offsetSec; }
+
+    if(syncRehearsalSound === "off" || rh.limitStopped || !rh.bus){ return; }
+
+    const nowPerfMs = performance.now();
+
+    /*
+    止め忘れの保険(3分。③のリードのカチッと同じ SYNC_CLOCK_MAX_SEC)。
+    音のボタンをもう一度押すと、そこからまた3分鳴ります。
+    */
+    if(nowPerfMs - rh.soundStartPerfMs >= SYNC_CLOCK_MAX_SEC * 1000){
+
+        rh.limitStopped = true;
+
+        rh.notice = "🔇 " + (SYNC_CLOCK_MAX_SEC / 60) + "分たったので、音を止めました。<br>" +
+                    "音のボタンを押すと、また鳴ります";
+
+        renewSyncRehearsalBus();
+
+        refreshSyncRehearsalScreen();
+
+        console.log("同期モード 🎯 自分の音を " + SYNC_CLOCK_MAX_SEC + "秒鳴らし続けたので止めました");
+
+        return;
+
+    }
+
+    const periodMs = getSyncSharedPeriodMs();
+
+    // 遅延の分だけ早く鳴らす(イヤホンから耳に届く瞬間が、みんなの拍になる)
+    const firstPerfMs = syncAnchorPerfMs - syncState.latencyMs;
+
+    const toCtxSec = function(perfMs){ return perfMs / 1000 + rh.offsetMaxSec; };
+
+    const nowCtxSec = deckAudioCtx.currentTime;
+
+    const horizonCtxSec = nowCtxSec + SYNC_TEMPO_LOOKAHEAD_SEC;
+
+    // 鳴らしてよい最初の時刻より後で、いちばん早い音の番号(Math.ceil は切り上げ)
+    const fromPerfMs = Math.max(nowPerfMs,rh.soundFromPerfMs);
+
+    let k = Math.ceil((fromPerfMs - firstPerfMs) / periodMs);
+
+    while(true){
+
+        const atCtxSec = toCtxSec(firstPerfMs + k * periodMs);
+
+        if(atCtxSec >= horizonCtxSec){ break; }
+
+        k++;
+
+        // もう過ぎた時刻は鳴らせません(見回りが遅れた時)
+        if(atCtxSec < nowCtxSec){ continue; }
+
+        // 【同じ音を2回鳴らさない】(この関数の説明)
+        if(atCtxSec < rh.lastAtCtxSec + periodMs / 2000){ continue; }
+
+        if(syncRehearsalSound === "beep"){ playSyncRehearsalBeep(atCtxSec); }
+        else{ playSyncRehearsalClick(atCtxSec); }
+
+        rh.lastAtCtxSec = atCtxSec;
+
+        rh.soundCount++;
+
+    }
+
+}
+
+/**
+ * 自分の「カチッ」を1つ予約します(v327)。
+ *
+ * ③のリードのカチッ(playSyncClockClick)と同じ鳴らし方です。違うのは、つなぐ先が
+ * この回の通り道(syncRehearsal.clickLevel)なことだけです。
+ * click.wav がまだ読めていない時は、代わりに「ピッ」を鳴らします(音が無いと合わせられないため)。
+ *
+ * start() の2つ目の数字で、click.wav の頭の無音(約190ms)を読み飛ばします
+ * (METRONOME_CLICK_OFFSET_SEC。js/metronome.js)。
+ *
+ * ⚠️ 読み飛ばした後の「カチッ」の立ち上がりは、予約した時刻から4ms足らずです。リードのカチッも
+ *    同じだけ遅れるので、カチッどうしなら差は出ません。「ピッ」は予約した時刻ちょうどに鳴るので、
+ *    ピッにするとリードのカチッより約4ms早く聞こえますが、パッドの1回(10ms)より小さいので
+ *    合わせていません。
+ *
+ * @param {number} atCtxSec - いつ鳴らすか(deckAudioCtx の時計で何秒か)
+ */
+function playSyncRehearsalClick(atCtxSec){
+
+    const rh = syncRehearsal;
+
+    if(!rh || !rh.clickLevel){ return; }
+
+    if(!metronomeClickBuffer){
+
+        playSyncRehearsalBeep(atCtxSec);
+
+        return;
+
+    }
+
+    const source = deckAudioCtx.createBufferSource();
+
+    source.buffer = metronomeClickBuffer;
+
+    source.connect(rh.clickLevel);
+
+    source.start(atCtxSec,METRONOME_CLICK_OFFSET_SEC);
+
+}
+
+/**
+ * 自分の「ピッ」を1つ予約します(v327)。
+ *
+ * ②のピッ(playSyncBeep)と同じ音です(高さ・長さは js/tap.js の TAP_CLICK_* を借りる)。
+ * 違うのは、つなぐ先がこの回の通り道(syncRehearsal.beepLevel)なことだけです。
+ * ②の関数を使い回さないのは、②の測り方に手を入れないためです(docs/sync-rehearsal.html の7章)。
+ *
+ * @param {number} atCtxSec - いつ鳴らすか(deckAudioCtx の時計で何秒か)
+ */
+function playSyncRehearsalBeep(atCtxSec){
+
+    const rh = syncRehearsal;
+
+    if(!rh || !rh.beepLevel){ return; }
+
+    const osc = deckAudioCtx.createOscillator();
+
+    osc.type = TAP_CLICK_TYPE;
+    osc.frequency.setValueAtTime(TAP_CLICK_HZ,atCtxSec);
+
+    // 発振器は鳴り続けるので、音量をすとんと落として「ピッ」に切り取ります(playSyncBeep のコメント)
+    const env = deckAudioCtx.createGain();
+
+    env.gain.setValueAtTime(1.0,atCtxSec);
+    env.gain.exponentialRampToValueAtTime(0.001,atCtxSec + TAP_CLICK_SEC);
+
+    osc.connect(env);
+    env.connect(rh.beepLevel);
+
+    osc.start(atCtxSec);
+    osc.stop(atCtxSec + TAP_CLICK_SEC + 0.02);
+
+}
+
+/**
+ * 🔇 OFF / 🥁 カチッ / 📻 ピッ が押された時(v327。竹弘の答え Q2)。
+ *
+ * 同じボタンをもう一度押しても、鳴らし直します(3分で止まった後に、また鳴らすため)。
+ *
+ * @param {string} sound - "off" / "click" / "beep"
+ */
+function setSyncRehearsalSound(sound){
+
+    const rh = syncRehearsal;
+
+    if(!rh){ return; }
+
+    if(sound !== "off" && sound !== "click" && sound !== "beep"){ return; }
+
+    const before = syncRehearsalSound;
+
+    syncRehearsalSound = sound;
+
+    // 選び直した瞬間から、新しい音で鳴らします(予約済みの古い音は、通り道ごと外して消す)
+    renewSyncRehearsalBus();
+
+    const nowPerfMs = performance.now();
+
+    rh.soundFromPerfMs = Math.max(rh.soundFromPerfMs,nowPerfMs);
+    rh.soundStartPerfMs = nowPerfMs;
+    rh.limitStopped = false;
+    rh.notice = "";
+
+    refreshSyncRehearsalScreen();
+
+    scheduleSyncRehearsalSounds();
+
+    if(before !== sound){
+        console.log("同期モード 🎯 自分の音を " + describeSyncRehearsalSound(before) + " → " + describeSyncRehearsalSound(sound) + " にしました");
+    }
+
+}
+
+/**
+ * 自分の音の呼び名(🐛のログ用。v327)。
+ *
+ * @param  {string} sound - "off" / "click" / "beep"
+ * @return {string}
+ */
+function describeSyncRehearsalSound(sound){
+
+    return (sound === "beep") ? "ピッ" : (sound === "off") ? "OFF" : "カチッ";
+
+}
+
+/**
+ * パッド(◀ 50 / ◀ 10 / ▶ 10 / ▶ 50)が押された時(v327)。
+ *
+ * 動かす物は 👀 のパッド(nudgeSyncBeat)と同じ「③の位置から ±◯ms」です。
+ * 動かせるのは、聴き合わせる音の間隔の半分まで(getSyncNudgeLimitMs。半分より動かすと、
+ * 隣のカチッの方が近くなって、どちらに合わせているのか分からなくなるため)。
+ *
+ *     早める(マイナス) … 自分の音が早く鳴る。曲も早く送り出す
+ *     遅らせる(プラス) … 自分の音が遅く鳴る。曲も遅く送り出す
+ *
+ * @param {number} deltaMs - 動かす量(ms。早めるならマイナス)
+ */
+function nudgeSyncRehearsal(deltaMs){
+
+    if(!syncRehearsal || syncAnchorTapPerfMs === null || !isFinite(deltaMs)){ return; }
+
+    const limitMs = getSyncNudgeLimitMs();
+
+    const nextMs = Math.max(-limitMs,Math.min(limitMs,syncAnchorNudgeMs + deltaMs));
+
+    if(nextMs === syncAnchorNudgeMs){ return; }
+
+    setSyncRehearsalNudge(nextMs);
+
+    console.log(
+        "同期モード 🎯 拍を" + (deltaMs < 0 ? "早めました" : "遅らせました") + " :",
+        formatSyncSignedMs(deltaMs),
+        "(③の位置から " + formatSyncSignedMs(syncAnchorNudgeMs) + ")"
+    );
+
+}
+
+/**
+ * 「③の位置に戻す」(v327)。画面は開いたまま、0 に戻して聴き直せるようにします。
+ */
+function resetSyncRehearsalNudge(){
+
+    if(!syncRehearsal || syncAnchorTapPerfMs === null || syncAnchorNudgeMs === 0){ return; }
+
+    setSyncRehearsalNudge(0);
+
+    console.log("同期モード 🎯 拍を③の位置に戻しました");
+
+}
+
+/**
+ * 「③の位置から ±◯ms」を当てて、基準を動かします(v327)。
+ *
+ * 👀 の applySyncNudge と同じ式です(syncAnchorPerfMs = syncAnchorTapPerfMs + syncAnchorNudgeMs)。
+ * applySyncNudge を使わないのは、あちらは 👀 の縁の光を予約し直す処理も一緒にするためです
+ * (この画面は光らせない)。次の音から新しい基準で鳴ります(scheduleSyncRehearsalSounds)。
+ *
+ * @param {number} nudgeMs - ③の位置からずらす量の合計(ms)
+ */
+function setSyncRehearsalNudge(nudgeMs){
+
+    syncAnchorNudgeMs = nudgeMs;
+
+    syncAnchorPerfMs = syncAnchorTapPerfMs + syncAnchorNudgeMs;
+
+    refreshSyncRehearsalScreen();
+
+}
+
+/**
+ * 「決定」(v327)。今の値のまま閉じます。
+ */
+function decideSyncRehearsal(){
+
+    const rh = syncRehearsal;
+
+    if(!rh){ return; }
+
+    console.log(
+        "🎯 精度を高める : ③の位置から " + formatSyncSignedMs(syncAnchorNudgeMs) + " で決定",
+        "(開いた時 " + formatSyncSignedMs(rh.startNudgeMs) +
+        " / 自分の音 " + describeSyncRehearsalSound(syncRehearsalSound) +
+        " / 鳴らした数 " + rh.soundCount +
+        " / 開いていた時間 " + ((performance.now() - rh.openedPerfMs) / 1000).toFixed(0) + "秒)"
+    );
+
+    closeSyncRehearsal();
+
+}
+
+/**
+ * 「やめる」と下の帯の「<」(v327)。開いた時の値に戻して閉じます。
+ *
+ * js/back-guard.js・closeSyncPanel(✕)・redoSyncClock(③の合わせ直し)からも呼びます。
+ *
+ * @param {string} [why] - やめた理由(🐛のログ用。ボタンなら省略)
+ */
+function cancelSyncRehearsal(why){
+
+    const rh = syncRehearsal;
+
+    if(!rh){ return; }
+
+    /*
+    開いた時の値に戻します。③の合わせ直しで基準そのものが無くなった時(syncAnchorTapPerfMs が null)は、
+    戻す先が無いので触りません(redoSyncClock が 0 にしている)。
+    */
+    if(syncAnchorTapPerfMs !== null && syncAnchorNudgeMs !== rh.startNudgeMs){
+
+        syncAnchorNudgeMs = rh.startNudgeMs;
+
+        syncAnchorPerfMs = syncAnchorTapPerfMs + syncAnchorNudgeMs;
+
+    }
+
+    console.log(
+        "同期モード 🎯 精度を高める をやめました" + (why ? "(" + why + ")" : "") + " :",
+        "③の位置から " + formatSyncSignedMs(syncAnchorNudgeMs) + " のまま"
+    );
+
+    closeSyncRehearsal();
+
+}
+
+/**
+ * 🎯 の全画面を閉じて、自分の音を止めます(決定・やめるの共通の後片付け。v327)。
+ */
+function closeSyncRehearsal(){
+
+    const rh = syncRehearsal;
+
+    if(!rh){ return; }
+
+    if(rh.timerId){
+
+        clearInterval(rh.timerId);
+
+        rh.timerId = 0;
+
+    }
+
+    // 通り道を外して、予約済みの音も消します(作り直さない)
+    renewSyncRehearsalBus(true);
+
+    syncRehearsal = null;
+
+    if(syncRehearsalScreenEl){ syncRehearsalScreenEl.style.display = "none"; }
+
+    // ④の「みんなの拍 : …」などを今の状態に(画面の下に隠れていた分)
+    refreshSyncStartStep();
+
+}
+
+/**
+ * 🎯 の全画面の見た目を、今の状態に合わせて書き換えます(v327)。閉じている時は何もしません。
+ */
+function refreshSyncRehearsalScreen(){
+
+    const rh = syncRehearsal;
+
+    if(!rh){ return; }
+
+    // ---- 画面の上の一言(何と何を聴き比べるか) ----
+
+    if(syncRehearsalLeadEl){
+
+        syncRehearsalLeadEl.innerHTML =
+            (syncRehearsalSound === "off")  ? "イヤホンの音を止めています。<br>リードの「カチッ」だけが聞こえます"
+          : (syncRehearsalSound === "beep") ? "リードの「カチッ」と、<br>イヤホンの「ピッ」を聴き比べます"
+          :                                   "リードの「カチッ」と、<br>イヤホンの「カチッ」を聴き比べます";
+
+    }
+
+    if(syncRehearsalMonBpmEl){ syncRehearsalMonBpmEl.textContent = "BPM" + getSyncSharedBpm().toFixed(0); }
+
+    // ---- モニタの数字とメーター(👀 の refreshSyncBeatScreen と同じ見せ方) ----
+
+    if(syncRehearsalValueEl){
+        syncRehearsalValueEl.textContent = (syncAnchorNudgeMs === 0) ? "±0ms" : formatSyncSignedMs(syncAnchorNudgeMs);
+    }
+
+    const limitMs = getSyncNudgeLimitMs();
+
+    const ratio = (limitMs > 0) ? (syncAnchorNudgeMs / limitMs) : 0;
+
+    if(syncRehearsalMarkEl){ syncRehearsalMarkEl.style.left = (50 + ratio * 50) + "%"; }
+
+    if(syncRehearsalCaptionEl){
+
+        syncRehearsalCaptionEl.textContent =
+              (syncAnchorNudgeMs === 0) ? "③で叩いた位置のままです"
+            : (syncAnchorNudgeMs < 0)   ? "③より " + (-syncAnchorNudgeMs) + "ms 早めています"
+            :                             "③より " + syncAnchorNudgeMs + "ms 遅らせています";
+
+    }
+
+    // ---- 音のボタン(今の音だけ光らせる。aria-pressed は読み上げ用の「押されている」印) ----
+
+    syncRehearsalSoundEls.forEach(function(button){
+
+        const on = (button.dataset.rhSound === syncRehearsalSound);
+
+        button.setAttribute("aria-pressed",on ? "true" : "false");
+
+        button.classList.toggle("is-on",on);
+
+    });
+
+    if(syncRehearsalNoteEl){
+
+        syncRehearsalNoteEl.innerHTML = rh.notice;
+
+        syncRehearsalNoteEl.style.display = rh.notice ? "" : "none";
+
+    }
+
+    // ---- パッド(限界まで動かした向きは薄く)と「③の位置に戻す」(0 の時は薄く) ----
+
+    syncRehearsalPadEls.forEach(function(pad){
+
+        const delta = Number(pad.dataset.rhNudge);
+
+        pad.disabled = (delta < 0) ? (syncAnchorNudgeMs <= -limitMs) : (syncAnchorNudgeMs >= limitMs);
+
+    });
+
+    if(syncRehearsalResetBtn){ syncRehearsalResetBtn.disabled = (syncAnchorNudgeMs === 0); }
+
+}
+
+
+// ==========================================================
 // 5-4. 確認のポップ(v226)
 // ==========================================================
 /*
@@ -10222,6 +11016,46 @@ function stopSyncTempoSound(){
     if(syncBeatReplayBtn){
         syncBeatReplayBtn.addEventListener("click",function(){
             toggleSyncReplay();
+        });
+    }
+
+    // ---- 🎯 精度を高める(v327。5-3d節) ----
+
+    if(syncRehearsalOpenBtn){
+        syncRehearsalOpenBtn.addEventListener("click",function(){
+            openSyncRehearsal();
+        });
+    }
+
+    // 音のボタン。どの音かは各ボタンの data-rh-sound に書いてあります("off" / "click" / "beep")
+    syncRehearsalSoundEls.forEach(function(button){
+        button.addEventListener("click",function(){
+            setSyncRehearsalSound(button.dataset.rhSound);
+        });
+    });
+
+    // パッド。動かす量は各パッドの data-rh-nudge(−50 / −10 / 10 / 50)
+    syncRehearsalPadEls.forEach(function(pad){
+        pad.addEventListener("click",function(){
+            nudgeSyncRehearsal(Number(pad.dataset.rhNudge));
+        });
+    });
+
+    if(syncRehearsalDecideBtn){
+        syncRehearsalDecideBtn.addEventListener("click",function(){
+            decideSyncRehearsal();
+        });
+    }
+
+    if(syncRehearsalResetBtn){
+        syncRehearsalResetBtn.addEventListener("click",function(){
+            resetSyncRehearsalNudge();
+        });
+    }
+
+    if(syncRehearsalCancelBtn){
+        syncRehearsalCancelBtn.addEventListener("click",function(){
+            cancelSyncRehearsal();
         });
     }
 
