@@ -683,6 +683,9 @@ const SYNC_SEEK_LEAD_MS = 14;
 **音量を上げる瞬間には、必ず本来の速さに戻っていなければなりません。**
 補正は0.2秒ごとなので、余裕を持って0.5秒前に終えます。
 (万一それより遅れても、syncFire() が音量を上げる前に必ず戻します)
+
+【v325】先に鳴らす間に「遅くするだけで寄せる」ようになってからも同じです。揃った後の見張り
+(holdSyncWarmup)も、ここで終えます。その後は開始の瞬間まで、曲の速さにも位置にも触りません。
 */
 const SYNC_CHASE_END_SEC = 0.5;
 
@@ -694,6 +697,30 @@ const SYNC_CHASE_END_SEC = 0.5;
 「頭出しで揃える」やり方に回します。
 */
 const SYNC_CHASE_MIN_SEC = 2;
+
+/*
+【v325】「続きから」のスタートで、先に鳴らす6秒の間に、再開と同じやり方で揃える時の決めごと
+(syncWarmup の【v325 スタートも再開と同じ作りに】)。
+
+    SYNC_WARMUP_SEEK_MAX        … 頭出しの回数の上限(最初の1回 + やり直し)。先に鳴らす間は6秒あるので、
+                                  再開(SYNC_RESUME_SEEK_MAX = 2回)より1回多くしました
+    SYNC_WARMUP_RESEEK_ROOM_SEC … 開始まで、これ(秒)以上残っている時だけ頭出し(やり直し)する。
+                                  頭出しと確かめ(約0.2秒)+ 遅くして寄せる(最大 SYNC_RESUME_CHASE_MAX_MS = 1.5秒)
+                                  + 開始の SYNC_CHASE_END_SEC(0.5秒)前に終える分、で約2秒
+    SYNC_WARMUP_HOLD_MS         … 揃った後、開始の0.5秒前まで、ずれを見張る間隔(ms)
+    SYNC_WARMUP_HOLD_TOL_MS     … 揃ったとみなす幅(±ms)。見張っていて、これを超えるずれが2回続いたら、
+                                  進みすぎならもう一度遅くして寄せ、遅れなら頭出しし直す。
+                                  時間が足りなくなった時も、この幅の中なら「揃った」として開始の瞬間に音を出す
+                                  (幅の外なら、開始の瞬間は音量0のまま、揃えてから音を出す = 頭からと同じ)
+
+⚠️ 頭出しの「何ms 先を狙うか」・確かめ方・遅くして寄せる速さは、再開と同じ定数
+   (SYNC_RESUME_AIM_AHEAD_MS・SYNC_RESUME_VERIFY_*・SYNC_RESUME_CHASE_*)を使います。
+   再開(v324)で実機の31回とも揃ったやり方を、そのまま使うためです。
+*/
+const SYNC_WARMUP_SEEK_MAX = 3;
+const SYNC_WARMUP_RESEEK_ROOM_SEC = 2;
+const SYNC_WARMUP_HOLD_MS = 100;
+const SYNC_WARMUP_HOLD_TOL_MS = 10;
 
 /*
 「頭出しで揃える」やり方で使う、試し頭出しの決めごと(v230)。
@@ -1145,6 +1172,11 @@ let syncClockTimerId = 0;
                         (続きからで、開始の0.4拍前。releaseSyncMetronome)
                         ⚠️ 最初の形(scheduleSyncStart)には書いていません。
                            書いていない間は undefined で、「まだ外していない」と同じ扱い
+
+    ---- v325 で足したもの(syncWarmup の【v325 スタートも再開と同じ作りに】) ----
+    align          … 続きからで、先に鳴らす間に揃える係の今の状態(alignSyncWarmup が作る。中身はその上の説明)。
+                     頭からでは作りません(undefined)
+    chase          … (v230 と同じ名前)v325 からは、④ 遅くするだけで寄せている係(chaseSyncWarmup)
 */
 let syncCountdown = null;
 
@@ -5883,10 +5915,18 @@ function releaseSyncMetronome(countdown){
     if(syncCountdown !== countdown){ return; }
 
     /*
-    追いかけている間に曲が止められて「頭出しで揃える」に回った時は、
-    頭からと同じく、開始の後に任せます(syncFire → holdSyncMetronomeUntilStart)。
+    頭からの時は、開始の後に任せます(syncFireSeek → holdSyncMetronomeUntilStart)。
     */
     if(countdown.mode !== "chase"){ return; }
+
+    /*
+    【v325】先に鳴らす間に揃わなかった時も、外しません。開始の瞬間は音量0のまま、みんなの拍に揃えてから
+    音を出すので(handOffSyncStartToResume)、ここで外すと、まだ聞こえない曲の上にカチッだけが先に鳴り出します。
+    カチッは、音を出す時(raiseSyncResume の holdSyncMetronomeUntilStart)に鳴り始めます。
+    揃ったかどうかは、開始の0.5秒前(SYNC_CHASE_END_SEC)に決まり終わっています。0.4拍前は、いちばん遅い
+    ピッチ100 でも0.24秒前なので、必ずその後です(SYNC_METRONOME_RELEASE_BEATS のコメントの①)。
+    */
+    if(!countdown.align || countdown.align.state !== "aligned"){ return; }
 
     countdown.metronomeReleased = true;
 
@@ -5967,6 +6007,49 @@ function holdSyncMetronomeUntilStart(wPerfMs,label){
  *    「同期スタートの準備中」として止める。isSyncWarmingUp)。速さを変えても
  *    アシストのカチッがよれることはありません。
  *    (v231までは曲を消音にして、アシストは「🔇 消音中」で止まっていました)
+ *
+ * ------------------------------------------------------------
+ * 【v325 スタートも再開と同じ作りに】
+ *
+ * v324 の実機(2026-12-13。S20・S26・XPERIA で同期スタート5回)で、止めて再開した時は
+ * 31回とも揃ったのに(再開位置の実測 −8〜−22ms)、**スタートの鳴り始めだけがばらつきました**。
+ *
+ *     スタート位置の実測  1回目(頭から)  S20 −20 / S26 −7 / XPERIA +69ms
+ *                         2回目(続きから)S20 +21 / S26 +29 / XPERIA +35ms
+ *                         3回目(続きから)S20 +2  / S26 −1 / XPERIA +42ms
+ *                         4回目(続きから)S20 +18 / S26 −53 / XPERIA +42ms(2台で 95ms 割れた)
+ *                         5回目(続きから)S20 −38 / S26 −13 / XPERIA −59ms(測る1秒の間に 30〜90ms 動いた)
+ *
+ * 1回目の XPERIA は、最初に止めて再開しただけで −16ms に揃いました(③で叩いた基準は同じまま)。
+ * つまり、ずれの元は叩き方ではなく**スタートの作り**です(竹弘「XPERIA の鳴り始めがどうにも合わない」)。
+ * スタートの2つのやり方には、再開(v322〜v324)の直しが入っていませんでした。
+ *
+ *     ① 続きから … 速くもして追いかけていた(XPERIA は速くした分が後から効いて、先へ行き過ぎる。
+ *                   冒頭の【v324 XPERIA は速くすると後から効く】)
+ *     ② 頭から   … 1回だけ頭出しして、確かめずにすぐ音を出していた(XPERIA は頭出しの着く所が
+ *                   毎回 −40〜+66ms ばらつく。冒頭の【v322 なぜ⑤を足したのか】)
+ *
+ * v325 では「続きから」だけを、再開と同じ「40ms 先を狙って頭出し → 確かめる → 遅くするだけで寄せる」にしました
+ * (竹弘 OK 2026-12-13)。
+ *
+ *     ① 続きから … 先に鳴らす6秒の間に揃えておき、開始の瞬間は音量を上げるだけ(alignSyncWarmup)。
+ *                   揃えるのに使うのは、止めた位置より前の「もう聴いた所」なので、何も欠けません。
+ *                   開始の0.5秒前までに揃わなかった時・曲が止まっていた時だけ、開始の瞬間に音量0のまま
+ *                   再開と同じ流れ(5-5 の③〜⑥)へ引き渡し、揃ってから音を出します(handOffSyncStartToResume)
+ *     ② 頭から   … **v324 のまま**です(開始の瞬間に1回だけ頭出しして、すぐ音を出す。syncFireSeek)。
+ *                   XPERIA では鳴り始めが数十ms ずれることがあります(⏸▶ すると、再開の作りで揃う)。
+ *
+ * 【頭からを直さなかった理由】
+ * 揃える作業(頭出し → 確かめる → 遅くして寄せる)は、曲を実際に進めながらでないとできません。
+ * 「頭から」は曲の頭より前に揃えておく場所が無いので、揃えている間に曲の頭が進んでしまいます
+ * (試験で 0.43〜1.33秒・平均 約0.94秒。sandbox/test-sync-resume-v324.html の K-2)。2秒待っても同じです
+ * (最後に頭へ移す1回の頭出しで、またばらつくため)。
+ * 竹弘「曲の頭1秒が欠けるのは避けたいです」→ 頭からは v324 のままにしました(竹弘 OK 2026-12-13「Aで行こう」)。
+ * 本当に直す案(曲の頭の数秒を先に読み込んで音の時計で鳴らし、裏で揃えた <audio> へ拍の上で受け渡す)は、
+ * デッキの回路(心臓部)に部品を足すので、作戦会議をしてから別の版で作ります。
+ *
+ * ⚠️ "chase"・"seek" の名前は v230 のままです(chase = 先に鳴らす間に揃える / seek = 開始の瞬間に頭出しする)。
+ *    v325 から、chase の中身は「速くもして追いかける」ではなく、上の①です。
  */
 function syncWarmup(){
 
@@ -6044,37 +6127,12 @@ function syncWarmup(){
 
     if(countdown.mode === "chase"){
 
-        countdown.chase = startDeckChase({
-
-            deck  : deck,
-            label : "同期モード ③ 先に鳴らす間の追いかけ補正",
-            endSec: SYNC_CHASE_END_SEC,
-
-            getRemainSec: function(){
-
-                return (countdown.wPerfMs - performance.now()) / 1000;
-
-            },
-
-            /*
-            居るべき位置 = 狙いの位置 + (今 − 狙いの瞬間) × 再生速度
-            狙いの瞬間より前はマイナスになり、狙いの位置より手前を指します。
-            measureSyncAlignment() の「予定の位置」と同じ式です(同じ物差し)。
-            */
-            getExpectedSec: function(baseRate){
-
-                return plan.targetSec + (performance.now() - countdown.wPerfMs) / 1000 * baseRate;
-
-            },
-
-            isAlive: function(){
-
-                // やめた・スタートし終えた・別の曲に替わった時は、もう追いかけません
-                return syncCountdown === countdown && deck === audioPlayer;
-
-            }
-
-        });
+        /*
+        【v325】v230〜v324 は、ここで速さの微調整(速くも遅くもする)で追いかけていました。
+        v325 から、曲が動き出したら再開と同じく「40ms 先を狙って頭出し → 確かめる → 遅くするだけで寄せる」で
+        揃えます(alignSyncWarmup。上の【v325 スタートも再開と同じ作りに】)。
+        */
+        alignSyncWarmup(countdown,deck);
 
         /*
         【v233】開始の0.4拍前に、ノリノリアシストの印を外してすぐ予約させます
@@ -6112,7 +6170,7 @@ function syncWarmup(){
     console.log(
         "同期モード ③ 開始の" + remainSec.toFixed(1) + "秒前 : 音量0で先に鳴らし始めました",
         "/ " + (countdown.mode === "chase"
-            ? "追いかけて揃えます(その瞬間は頭出しなし)"
+            ? "先に鳴らす間に揃えます(40ms 先へ頭出し → 遅くするだけで寄せる。その瞬間は音量を上げるだけ。v325)"
             : "頭出しで揃えます(試し頭出しで待ちを測る)")
     );
 
@@ -6280,6 +6338,669 @@ function syncProbeSeekLag(){
 
 }
 
+/* ----------------------------------------------------------------
+【v325】「続きから」のスタートで、先に鳴らす6秒の間に、再開と同じやり方で揃える係
+(syncWarmup の【v325 スタートも再開と同じ作りに】)
+
+    ① 曲が実際に進み出すのを待つ               … alignSyncWarmup
+    ② 40ms 先を狙って頭出しする                  … fireSyncWarmupSeek
+    ③ 音量0のまま位置を測って「揃ったか」を確かめる … verifySyncWarmupSeek
+    ④ 遅くするだけで寄せる                       … chaseSyncWarmup
+    ⑤ 揃ったら、開始の0.5秒前まで見張る           … holdSyncWarmup
+    → 開始の瞬間(syncFire)は、揃っていれば音量を上げるだけ(syncRaiseChased)/
+      揃っていなければ、音量0のまま再開と同じ流れへ引き渡す(handOffSyncStartToResume)
+
+再開(5-5 の ①〜⑤)と同じ順番・同じ定数です。違うのは次の3つだけです。
+
+    ・頭出しを格子の拍まで待たない … 先に鳴らす間は、どの瞬間にも「居るべき位置」が決まっている
+                                    (狙いの位置 −(開始まで)× 速さ)ので、思い立った時にすぐ頭出しできる
+    ・頭出しは最大 SYNC_WARMUP_SEEK_MAX(3)回 … 6秒あるので、再開より1回多い
+    ・音を出すのは開始の瞬間 … 揃った後も、開始の0.5秒前まで見張る(⑤)
+
+【今の状態(countdown.align)】
+    deck       … 先に鳴らしているデッキ
+    state      … "waiting"(①)/ "seeking"(②③)/ "chasing"(④)/ "aligned"(⑤・揃った)/ "failed"(揃わなかった)
+    seekCount  … 何回頭出ししたか
+    checks     … 確かめた結果の控え(🐛パネル用の文字)
+    lastErrMs  … 最後に測ったずれ(ms。プラスは進みすぎ・マイナスは遅れ。null = まだ測っていない)
+    startedAtMs … ①を始めた時刻(①の上限を数える)
+    reported   … 🐛パネルに結果を出したか(1回だけ出すため)
+
+⚠️ 予約した setTimeout は全部 syncStartTimerIds に入れます。やめた時(cancelSyncCountdown)・スタートし終えた時
+   (finishSyncStart)に、ほかの予約と一緒に取り消されるためです。寄せている係(startDeckChase)は
+   countdown.chase に入れます(同じく、やめた時・スタートし終えた時に止まって本来の速さへ戻る)。
+⚠️ 測るずれは measureSyncAlignment・verifySyncResume と同じ物差しです
+   (予定の位置 = 狙いの位置 +(今 − 狙いの瞬間)× 本来の速さ。狙いの瞬間より前はマイナス = 手前を指す)。
+---------------------------------------------------------------- */
+
+/**
+ * 【v325】先に鳴らす間の揃える係を、まだ続けてよいかを返します。
+ *
+ *     やめた・スタートし終えた(syncCountdown が別の約束・null)/ 曲が替わった / 曲が止まった → false
+ *
+ * 止まった時は、開始の瞬間に syncFire が引き受けます(handOffSyncStartToResume の「止まっていた時」)。
+ *
+ * @param  {Object} countdown - syncCountdown(この約束)
+ * @return {boolean}
+ */
+function isSyncWarmupAlignAlive(countdown){
+
+    return syncCountdown === countdown &&
+           !!countdown.align &&
+           audioPlayer === countdown.align.deck &&
+           !audioPlayer.paused;
+
+}
+
+/**
+ * 【v325】開始の瞬間まで、あと何秒か(実秒)を返します。
+ *
+ * @param  {Object} countdown - syncCountdown(この約束)
+ * @return {number}
+ */
+function getSyncWarmupRemainSec(countdown){
+
+    return (countdown.wPerfMs - performance.now()) / 1000;
+
+}
+
+/**
+ * 【v325】今のずれ(ms)を返します。プラスは進みすぎ・マイナスは遅れ(measureSyncAlignment と同じ物差し)。
+ *
+ * @param  {Object}           countdown - syncCountdown(この約束)
+ * @param  {HTMLAudioElement} deck      - 先に鳴らしているデッキ
+ * @param  {number}           rate      - 本来の速さ(getSyncDeckBaseRate)
+ * @return {number}
+ */
+function getSyncWarmupErrMs(countdown,deck,rate){
+
+    const expectedSec = countdown.plan.targetSec + (performance.now() - countdown.wPerfMs) / 1000 * rate;
+
+    return (deck.currentTime - expectedSec) / rate * 1000;
+
+}
+
+/**
+ * 【v325】setTimeout を予約して、受付番号を syncStartTimerIds に入れます(上の ⚠️)。
+ *
+ * @param {Function} fn - 起こす係
+ * @param {number}   ms - 何ms後か(マイナスは0)
+ */
+function pushSyncWarmupTimer(fn,ms){
+
+    syncStartTimerIds.push(setTimeout(fn,Math.max(0,ms)));
+
+}
+
+/**
+ * 【v325】まだ頭出しし直せるか(回数が残っていて、開始まで SYNC_WARMUP_RESEEK_ROOM_SEC 秒以上ある)を返します。
+ *
+ * @param  {Object} countdown - syncCountdown(この約束)
+ * @return {boolean}
+ */
+function canSyncWarmupReseek(countdown){
+
+    return countdown.align.seekCount < SYNC_WARMUP_SEEK_MAX &&
+           getSyncWarmupRemainSec(countdown) >= SYNC_WARMUP_RESEEK_ROOM_SEC;
+
+}
+
+/**
+ * 【v325】① 先に鳴らし始めた曲が、実際に進み出すのを待ちます(syncWarmup が呼ぶ)。
+ *
+ * 再開の waitSyncResumeMoving と同じです。音の出口を起こす間・鳴り出しの待ちの間は、曲の位置が
+ * 止まったままです。その最中に頭出しすると、頭出しの待ちがいつもと変わってしまうので、進み出してから②へ進みます。
+ * SYNC_RESUME_WAIT_MAX_MS(1.5秒)たっても進み出さなければ、待たずに②へ進みます。
+ *
+ * @param {Object}           countdown - syncCountdown(この約束)
+ * @param {HTMLAudioElement} deck      - 先に鳴らし始めたデッキ
+ */
+function alignSyncWarmup(countdown,deck){
+
+    countdown.align = {
+        deck       : deck,
+        state      : "waiting",
+        seekCount  : 0,
+        checks     : [],
+        lastErrMs  : null,
+        startedAtMs: performance.now(),
+        reported   : false
+    };
+
+    const align = countdown.align;
+
+    const startSec = deck.currentTime;
+
+    const rate = getSyncDeckBaseRate(deck);
+
+    const check = function(){
+
+        // やめた・スタートし終えた・曲が替わった・止まった時は、何もしません(isSyncWarmupAlignAlive の説明)
+        if(!isSyncWarmupAlignAlive(countdown) || countdown.align !== align){ return; }
+
+        const moved = (deck.currentTime - startSec) >= SYNC_RESUME_MOVED_SEC * rate;
+
+        const awake = !deckAudioCtx || deckAudioCtx.state === "running";
+
+        if((moved && awake) || performance.now() - align.startedAtMs >= SYNC_RESUME_WAIT_MAX_MS){
+
+            fireSyncWarmupSeek(countdown);
+
+            return;
+
+        }
+
+        pushSyncWarmupTimer(check,SYNC_RESUME_POLL_MS);
+
+    };
+
+    check();
+
+}
+
+/**
+ * 【v325】② 「居るべき位置」より SYNC_RESUME_AIM_AHEAD_MS(40ms)先を狙って頭出しします。
+ *
+ * 再開の syncResumeFire と同じ考え方です(冒頭の【v324 XPERIA は速くすると後から効く】)。
+ * 頭出しの待ち(lagMs)の後に、ちょうど「居るべき位置 + 40ms」から進み出すように、
+ *
+ *     頭出しの位置 = 狙いの位置 +(今 + 頭出しの待ち + 40ms − 狙いの瞬間)× 本来の速さ
+ *
+ * へ頭出しします。格子の拍を待たずに、すぐ頭出しします(上の【v325】の説明の1つ目)。
+ *
+ * 回数を使い切った・開始まで SYNC_WARMUP_RESEEK_ROOM_SEC 秒ない時は、頭出しせずに決着させます(settleSyncWarmup)。
+ *
+ * @param {Object} countdown - syncCountdown(この約束)
+ */
+function fireSyncWarmupSeek(countdown){
+
+    if(!isSyncWarmupAlignAlive(countdown)){ return; }
+
+    const align = countdown.align;
+
+    if(!canSyncWarmupReseek(countdown)){
+
+        settleSyncWarmup(countdown,
+            align.seekCount >= SYNC_WARMUP_SEEK_MAX
+                ? "頭出しの回数(" + SYNC_WARMUP_SEEK_MAX + "回)を使い切った"
+                : "開始まで " + getSyncWarmupRemainSec(countdown).toFixed(1) + "秒しかなく、頭出しし直せない"
+        );
+
+        return;
+
+    }
+
+    const deck = align.deck;
+
+    const rate = getSyncDeckBaseRate(deck);
+
+    // このスマホの頭出しの待ち(再開と同じ値。まだ測っていなければ予備の値)
+    const lagMs = (syncSeekLagMs !== null) ? syncSeekLagMs : SYNC_SEEK_LEAD_MS;
+
+    const issuedAtMs = performance.now();
+
+    /*
+    Math.max(0, …) は曲の頭より前へ行かないための保険です(「続きから」は、先に鳴らし始めた時点で
+    居るべき位置が0秒以上 = syncWarmup の countdown.mode の決め方。その後は前へ進むだけなので、ふつうは当たらない)。
+    */
+    const seekToSec = Math.max(0,
+        countdown.plan.targetSec + (issuedAtMs + lagMs + SYNC_RESUME_AIM_AHEAD_MS - countdown.wPerfMs) / 1000 * rate
+    );
+
+    deck.currentTime = seekToSec;
+
+    align.state = "seeking";
+    align.seekCount += 1;
+
+    verifySyncWarmupSeek(countdown,issuedAtMs,seekToSec,lagMs);
+
+}
+
+/**
+ * 【v325】③ 頭出しの後、音量0のまま「揃ったか」を確かめます(再開の verifySyncResume と同じ)。
+ *
+ * 頭出しした位置から SYNC_RESUME_VERIFY_MOVED_SEC 秒ぶん進んだら、SYNC_RESUME_VERIFY_SAMPLES 回測って平均します。
+ *
+ *     ずれ       = 今のずれ(getSyncWarmupErrMs)。ちょうど着けば +40ms(40ms 先を狙ったため)
+ *     本当の待ち =(今 − 頭出しを命令した時刻)− 頭出しした位置から進んだぶん
+ *                  → このスマホの頭出しの待ち(syncSeekLagMs)として、次の頭出し・再開に使う
+ *
+ *     ・進みすぎが SYNC_RESUME_RESEEK_MS(120ms)を超えた・遅れ側(−6ms より後ろ)で、まだ頭出しし直せる
+ *       → もう一度②へ(fireSyncWarmupSeek)
+ *     ・遅れ側で、もう頭出しし直せない → 決着(settleSyncWarmup。±10ms 以内なら揃ったとみなす)
+ *     ・それ以外 → ④ 遅くするだけで寄せる(chaseSyncWarmup)
+ *
+ * @param {Object} countdown  - syncCountdown(この約束)
+ * @param {number} issuedAtMs - 頭出しを命令した時刻
+ * @param {number} seekToSec  - 頭出しした位置(曲の何秒目)
+ * @param {number} usedLagMs  - 使った頭出しの待ち(🐛パネル用)
+ */
+function verifySyncWarmupSeek(countdown,issuedAtMs,seekToSec,usedLagMs){
+
+    const align = countdown.align;
+    const deck = align.deck;
+
+    const rate = getSyncDeckBaseRate(deck);
+
+    const samples = [];
+
+    const average = function(list){ return list.reduce(function(a,b){ return a + b; },0) / list.length; };
+
+    const judge = function(){
+
+        const errMs = average(samples.map(function(s){ return s.errMs; }));
+
+        // 本当の待ち。ありえない値にならないよう、試し頭出しと同じ範囲に収めます(verifySyncResume と同じ)
+        const lagMs = Math.min(Math.max(average(samples.map(function(s){ return s.lagMs; })),0),SYNC_PROBE_MAX_LAG_MS);
+
+        syncSeekLagMs = lagMs;
+
+        align.lastErrMs = errMs;
+
+        align.checks.push(
+            align.seekCount + "回目 ずれ " + formatSyncSignedMs(errMs) +
+            "(" + SYNC_RESUME_AIM_AHEAD_MS + "ms 先を狙った・頭出しの待ち 使った " + Math.round(usedLagMs) +
+            "ms / 本当 " + Math.round(lagMs) + "ms・開始の " + getSyncWarmupRemainSec(countdown).toFixed(1) + "秒前)"
+        );
+
+        const tooFarAhead = (errMs > SYNC_RESUME_RESEEK_MS);
+        const behind = (errMs < -SYNC_RESUME_CHASE_OK_MS);
+
+        if((tooFarAhead || behind) && canSyncWarmupReseek(countdown)){
+
+            fireSyncWarmupSeek(countdown);
+
+            return;
+
+        }
+
+        // 遅れ側は、遅くするだけでは寄せられません(④へ行っても何もできない)
+        if(behind){
+
+            settleSyncWarmup(countdown,"遅れ側に着いて、もう頭出しし直せない");
+
+            return;
+
+        }
+
+        chaseSyncWarmup(countdown);
+
+    };
+
+    const check = function(){
+
+        if(!isSyncWarmupAlignAlive(countdown) || countdown.align !== align){ return; }
+
+        const nowMs = performance.now();
+
+        // 頭出しした位置から、どれだけ進んだか(実秒)
+        const movedSec = (deck.currentTime - seekToSec) / rate;
+
+        if(!deck.seeking && movedSec >= SYNC_RESUME_VERIFY_MOVED_SEC){
+
+            samples.push({
+                errMs: getSyncWarmupErrMs(countdown,deck,rate),
+                lagMs: (nowMs - issuedAtMs) - movedSec * 1000
+            });
+
+            if(samples.length >= SYNC_RESUME_VERIFY_SAMPLES){
+
+                judge();
+
+                return;
+
+            }
+
+            pushSyncWarmupTimer(check,SYNC_RESUME_VERIFY_INTERVAL_MS);
+
+            return;
+
+        }
+
+        // いつまでも動き出さない時は、先に揃えるのをあきらめます(開始の瞬間に、揃えてから音を出す)
+        if(nowMs - issuedAtMs >= SYNC_RESUME_VERIFY_WAIT_MAX_MS){
+
+            align.checks.push(align.seekCount + "回目 確かめられず(曲が動き出さなかった)");
+
+            failSyncWarmup(countdown,"頭出しの後、曲が動き出さなかった");
+
+            return;
+
+        }
+
+        pushSyncWarmupTimer(check,SYNC_RESUME_POLL_MS);
+
+    };
+
+    check();
+
+}
+
+/**
+ * 【v325】④ 音量0のまま、遅くするだけで「居るべき位置」へ寄せます(再開の chaseSyncResume と同じ)。
+ *
+ * 接続の助走・再開と同じ係(js/connect.js の startDeckChase)を、再開と同じ値で使います
+ * (0.1秒ごと・0.3秒で縮める・上限 ±15%・遅くするだけ)。
+ * 揃える瞬間(開始)の SYNC_CHASE_END_SEC(0.5秒)前になったら、係が自分で本来の速さに戻して終わります。
+ *
+ *     ・±SYNC_RESUME_CHASE_OK_MS(6ms)以内に2回続けて入った → 本来の速さに戻して⑤へ(holdSyncWarmup)
+ *     ・遅れ側に2回続けて入った → 頭出しし直せれば②へ。できなければ決着(settleSyncWarmup)
+ *     ・SYNC_RESUME_CHASE_MAX_MS(1.5秒)たっても入らない → ±10ms 以内なら⑤へ・頭出しし直せれば②へ・
+ *       どちらでもなければ決着
+ *     ・開始の0.5秒前になって係が終わった → 決着
+ *
+ * ⚠️ 速くはしません。XPERIA は速くした分が、曲の位置の読みに遅れて表れ、後から先へ行き過ぎるためです
+ *    (冒頭の【v324 XPERIA は速くすると後から効く】。v230〜v324 の「続きから」はここで速くもしていて、
+ *    v324 の実機で XPERIA が +35・+42・+42ms 早く鳴った)。
+ *
+ * @param {Object} countdown - syncCountdown(この約束)
+ */
+function chaseSyncWarmup(countdown){
+
+    const align = countdown.align;
+    const deck = align.deck;
+
+    align.state = "chasing";
+
+    const startedAtMs = performance.now();
+
+    // ずれが続けて「揃った」「遅れ側」に入った回数と、最後に見た測定の回数(同じ測定を2回数えないため)
+    let okCount = 0;
+    let behindCount = 0;
+    let seenSamples = 0;
+
+    const chase = startDeckChase({
+
+        deck  : deck,
+        label : "同期モード ③ 先に鳴らす間の追いかけ補正",
+        endSec: SYNC_CHASE_END_SEC,
+
+        tickMs    : SYNC_RESUME_CHASE_TICK_MS,
+        tauSec    : SYNC_RESUME_CHASE_TAU_SEC,
+        maxRateDev: SYNC_RESUME_CHASE_MAX_DEV,
+
+        // 遅くするだけ(上の ⚠️)
+        slowOnly  : true,
+
+        getRemainSec: function(){
+
+            return getSyncWarmupRemainSec(countdown);
+
+        },
+
+        /*
+        居るべき位置 = 狙いの位置 +(今 − 狙いの瞬間)× 本来の速さ
+        狙いの瞬間より前はマイナスになり、狙いの位置より手前を指します(v230 からの式のまま)。
+        */
+        getExpectedSec: function(baseRate){
+
+            return countdown.plan.targetSec + (performance.now() - countdown.wPerfMs) / 1000 * baseRate;
+
+        },
+
+        isAlive: function(){
+
+            // やめた・スタートし終えた・曲が替わった・止まった・別の係に替わった時は、もう寄せません
+            return isSyncWarmupAlignAlive(countdown) && countdown.align === align && countdown.chase === chase;
+
+        }
+
+    });
+
+    countdown.chase = chase;
+
+    // 本来の速さに戻して(chase.stop が戻す。理由を渡すと🐛パネルに結果の1行)、控えに書きます
+    const finish = function(why){
+
+        chase.stop(why);
+
+        if(countdown.chase === chase){ countdown.chase = null; }
+
+        align.checks.push(
+            "速さで寄せた : " + why + "(" + (performance.now() - startedAtMs).toFixed(0) + "ms" +
+            (chase.samples > 0
+                ? "・ずれ " + formatSyncSignedMs(chase.firstErrMs) + " → " + formatSyncSignedMs(chase.lastErrMs)
+                : "・測れず") +
+            ")"
+        );
+
+    };
+
+    const watch = function(){
+
+        if(!isSyncWarmupAlignAlive(countdown) || countdown.align !== align || countdown.chase !== chase){ return; }
+
+        // 新しく測れた時だけ、「揃った」「遅れ側」に入ったかを数えます
+        if(chase.samples !== seenSamples){
+
+            seenSamples = chase.samples;
+
+            align.lastErrMs = chase.lastErrMs;
+
+            okCount = (Math.abs(chase.lastErrMs) <= SYNC_RESUME_CHASE_OK_MS) ? okCount + 1 : 0;
+
+            behindCount = (chase.lastErrMs < -SYNC_RESUME_CHASE_OK_MS) ? behindCount + 1 : 0;
+
+        }
+
+        if(okCount >= SYNC_RESUME_CHASE_OK_COUNT){
+
+            finish("揃った");
+
+            holdSyncWarmup(countdown);
+
+            return;
+
+        }
+
+        if(behindCount >= SYNC_RESUME_CHASE_OK_COUNT){
+
+            finish("遅れ側(速くはしない)");
+
+            if(canSyncWarmupReseek(countdown)){ fireSyncWarmupSeek(countdown); }
+            else{ settleSyncWarmup(countdown,"遅れ側に入って、もう頭出しし直せない"); }
+
+            return;
+
+        }
+
+        /*
+        係が自分で終わった(開始の0.5秒前になった)。結果の1行は係がもう出しているので、控えにだけ書いて決着させます。
+        */
+        if(chase.stopped){
+
+            countdown.chase = null;
+
+            align.checks.push("速さで寄せた : 開始の " + SYNC_CHASE_END_SEC + "秒前になって終了");
+
+            settleSyncWarmup(countdown,"開始の " + SYNC_CHASE_END_SEC + "秒前までに揃いきらなかった");
+
+            return;
+
+        }
+
+        if(performance.now() - startedAtMs >= SYNC_RESUME_CHASE_MAX_MS){
+
+            finish("時間切れ");
+
+            if(align.lastErrMs !== null && Math.abs(align.lastErrMs) <= SYNC_WARMUP_HOLD_TOL_MS){ holdSyncWarmup(countdown); }
+            else if(canSyncWarmupReseek(countdown)){ fireSyncWarmupSeek(countdown); }
+            else{ settleSyncWarmup(countdown,"寄せきれず、もう頭出しし直せない"); }
+
+            return;
+
+        }
+
+        pushSyncWarmupTimer(watch,SYNC_RESUME_POLL_MS);
+
+    };
+
+    watch();
+
+}
+
+/**
+ * 【v325】⑤ 揃った後、開始の SYNC_CHASE_END_SEC(0.5秒)前まで、ずれを見張ります。
+ *
+ * 本来の速さで鳴っているので、ふつうはずれません。SYNC_WARMUP_HOLD_MS(0.1秒)ごとに測り、
+ * ±SYNC_WARMUP_HOLD_TOL_MS(10ms)を超えるずれが2回続いた時だけ動きます。
+ *
+ *     進みすぎ … もう一度④(遅くして寄せる)
+ *     遅れ     … 頭出しし直せれば②へ。できなければ「揃わなかった」(failSyncWarmup)
+ *
+ * 開始の0.5秒前になったら、🐛パネルに結果を1行出して終えます(reportSyncWarmup)。
+ * その後は開始の瞬間まで、曲の速さにも位置にも触りません(SYNC_CHASE_END_SEC のコメント)。
+ *
+ * @param {Object} countdown - syncCountdown(この約束)
+ */
+function holdSyncWarmup(countdown){
+
+    const align = countdown.align;
+    const deck = align.deck;
+
+    align.state = "aligned";
+
+    let aheadCount = 0;
+    let behindCount = 0;
+
+    const tick = function(){
+
+        if(!isSyncWarmupAlignAlive(countdown) || countdown.align !== align || align.state !== "aligned"){ return; }
+
+        // 開始の0.5秒前になったら、結果を出して終えます(揃ったまま)
+        if(getSyncWarmupRemainSec(countdown) <= SYNC_CHASE_END_SEC){
+
+            reportSyncWarmup(countdown);
+
+            return;
+
+        }
+
+        // 位置を移している最中は読めないので、次の回へ回します
+        if(!deck.seeking){
+
+            const errMs = getSyncWarmupErrMs(countdown,deck,getSyncDeckBaseRate(deck));
+
+            align.lastErrMs = errMs;
+
+            aheadCount = (errMs > SYNC_WARMUP_HOLD_TOL_MS) ? aheadCount + 1 : 0;
+            behindCount = (errMs < -SYNC_WARMUP_HOLD_TOL_MS) ? behindCount + 1 : 0;
+
+            if(aheadCount >= 2){
+
+                align.checks.push("見張り : 進みすぎ " + formatSyncSignedMs(errMs) + " → もう一度寄せる");
+
+                chaseSyncWarmup(countdown);
+
+                return;
+
+            }
+
+            if(behindCount >= 2){
+
+                align.checks.push("見張り : 遅れ " + formatSyncSignedMs(errMs));
+
+                if(canSyncWarmupReseek(countdown)){ fireSyncWarmupSeek(countdown); }
+                else{ failSyncWarmup(countdown,"揃った後に遅れて、もう頭出しし直せない"); }
+
+                return;
+
+            }
+
+        }
+
+        pushSyncWarmupTimer(tick,SYNC_WARMUP_HOLD_MS);
+
+    };
+
+    tick();
+
+}
+
+/**
+ * 【v325】もう頭出しし直せない時に、決着させます。
+ *
+ * 最後に測ったずれが ±SYNC_WARMUP_HOLD_TOL_MS(10ms)以内なら「揃った」として⑤へ(開始の瞬間は音量を上げるだけ)。
+ * そうでなければ「揃わなかった」(開始の瞬間は、音量0のまま揃えてから音を出す)。
+ *
+ * @param {Object} countdown - syncCountdown(この約束)
+ * @param {string} why       - 🐛パネルに出す理由(揃わなかった時)
+ */
+function settleSyncWarmup(countdown,why){
+
+    const align = countdown.align;
+
+    if(align.lastErrMs !== null && Math.abs(align.lastErrMs) <= SYNC_WARMUP_HOLD_TOL_MS){
+
+        holdSyncWarmup(countdown);
+
+        return;
+
+    }
+
+    failSyncWarmup(countdown,why);
+
+}
+
+/**
+ * 【v325】先に鳴らす間に揃わなかった、とします。
+ *
+ * 寄せている係が残っていれば止め(本来の速さに戻る)、🐛パネルに1行出します。開始の瞬間に syncFire が、
+ * 音量0のまま再開と同じ流れへ引き渡します(handOffSyncStartToResume)。
+ * ノリノリアシストの印も外しません(releaseSyncMetronome の【v325】)。
+ *
+ * @param {Object} countdown - syncCountdown(この約束)
+ * @param {string} why       - 🐛パネルに出す理由
+ */
+function failSyncWarmup(countdown,why){
+
+    const align = countdown.align;
+
+    align.state = "failed";
+
+    if(countdown.chase){
+
+        countdown.chase.stop(null);
+
+        countdown.chase = null;
+
+    }
+
+    if(align.reported){ return; }
+
+    align.reported = true;
+
+    // 【開発用調査ログ】(v325)先に鳴らす間に揃わなかった理由と、確かめた結果を実機で確かめるため
+    console.log(
+        "同期モード ③ 先に鳴らす間に揃いませんでした(" + why + ")",
+        "/ 頭出し " + align.seekCount + "回 : " + (align.checks.length > 0 ? align.checks.join(" → ") : "なし"),
+        "→ 開始の瞬間は音量0のまま、みんなの拍に揃えてから音を出します(再開と同じやり方)"
+    );
+
+}
+
+/**
+ * 【v325】先に鳴らす間に揃えた結果を、🐛パネルに1行出します(開始の0.5秒前に1回だけ)。
+ *
+ * @param {Object} countdown - syncCountdown(この約束)
+ */
+function reportSyncWarmup(countdown){
+
+    const align = countdown.align;
+
+    if(align.reported){ return; }
+
+    align.reported = true;
+
+    // 【開発用調査ログ】(v325)先に鳴らす間に揃えた様子を実機で確かめるため
+    console.log(
+        "同期モード ③ 先に鳴らす間に揃えました : 頭出し " + align.seekCount + "回 : " + align.checks.join(" → "),
+        "/ 開始の " + SYNC_CHASE_END_SEC + "秒前のずれ " + (align.lastErrMs === null ? "測れず" : formatSyncSignedMs(align.lastErrMs)),
+        "(±" + SYNC_WARMUP_HOLD_TOL_MS + "ms 以内)→ 開始の瞬間は音量を上げるだけ"
+    );
+
+}
+
 /**
  * その瞬間:狙いの位置へ頭出しし、終わったら音量を上げます。
  *
@@ -6314,44 +7035,82 @@ function syncProbeSeekLag(){
  * 【v230】「追いかけて揃える」やり方では頭出ししません
  *
  * 先に鳴らしている間に、曲はもう「居るべき位置」に揃っています
- * (syncWarmup の【2つのやり方】①)。ここで頭出しすると、せっかく
+ * (syncWarmup の【2つのやり方】①。v325 からは【v325 スタートも再開と同じ作りに】①)。ここで頭出しすると、せっかく
  * 揃えた位置にまた鳴り出しの遅れが入るので、**音量を上げるだけ**に
  * します(syncRaiseChased)。
  *
  * 「頭出しで揃える」やり方では、上の説明どおり頭出しします。命令を
  * 早める量は、試し頭出しで測った待ち(countdown.seekLeadMs)です。
+ *
+ * ------------------------------------------------------------
+ * 【v325】開始の瞬間にすること(syncWarmup の【v325 スタートも再開と同じ作りに】)
+ *
+ *     頭から("seek")
+ *         → v324 のまま。1回だけ頭出しして、すぐ音量を上げる(syncFireSeek。上の【遅れの打ち消し】)
+ *     続きから・先に鳴らす間に揃った(countdown.align.state が "aligned")
+ *         → 音量を上げるだけ(syncRaiseChased。v230 からと同じ)
+ *     続きから・揃わなかった / 曲が止まっていた
+ *         → 音量0のまま、再開と同じ流れ(5-5 の③〜⑥)へ引き渡す(handOffSyncStartToResume)。
+ *           40ms 先を狙って頭出し → 確かめる → 遅くするだけで寄せる → 揃ってから音を出す。
+ *           開始の拍からの約0.5〜1.5秒は聞こえません(揃わなかった時だけの保険)
+ *
+ * v324 までは、続きからで曲が止まっていた時も「頭出しで揃える」(今の syncFireSeek)に回していました。
+ * 引き渡した先の③(syncResumeFire)も、同じ【遅れの打ち消し】で頭出しの位置を決めます(命令の遅れの分だけ先へ)。
  */
 function syncFire(){
 
     if(!syncCountdown || !syncCountdown.plan){ return; }
 
     const countdown = syncCountdown;
-    const plan = countdown.plan;
     const deck = audioPlayer;
 
-    // 万一、先に鳴らし始めるのが間に合っていなかったら、ここで
+    // 万一、先に鳴らし始めるのが間に合っていなかったら、ここで(その時は残りが短いので、頭出しで揃える側になる)
     if(!countdown.warmStarted){ syncWarmup(); }
 
-    if(countdown.mode === "chase"){
+    // 頭から:v324 のまま(上の【v325】の説明)
+    if(countdown.mode !== "chase"){
 
-        if(!deck.paused){
+        syncFireSeek(countdown);
 
-            syncRaiseChased(countdown);
-
-            return;
-
-        }
-
-        /*
-        追いかけている間に、何かの理由で曲が止められていました。
-        止まった曲の位置はもう居るべき位置ではないので、補正を止めて、
-        下の「頭出しで揃える」やり方で鳴らします(予備の値14msで)。
-        */
-        if(countdown.chase){ countdown.chase.stop("曲が止まっていた"); }
-
-        countdown.mode = "seek";
+        return;
 
     }
+
+    // 続きから・先に鳴らす間に揃った:音量を上げるだけ(曲の位置には触らない)
+    if(countdown.align && countdown.align.state === "aligned" && countdown.align.deck === deck && !deck.paused){
+
+        syncRaiseChased(countdown);
+
+        return;
+
+    }
+
+    // 続きから・それ以外は、音量0のまま再開と同じ流れへ引き渡します(理由は🐛パネル用)
+    handOffSyncStartToResume(countdown,
+        deck.paused
+            ? "曲が止まっていた"
+            : "続きから・先に鳴らす間に揃わなかった(" + (countdown.align ? countdown.align.state : "未着手") + ")"
+    );
+
+}
+
+/**
+ * 「頭から」のスタート:狙いの位置へ頭出しし、終わったら音量を上げます(v224〜v324 の syncFire の後半。
+ * v325 で関数に分けただけで、中身は v324 と同じです)。
+ *
+ * 上の syncFire の【遅れの打ち消し】のとおり、命令が遅れた分だけ狙う位置を先へずらします。
+ * 命令を早める量は、試し頭出しで測った待ち(countdown.seekLeadMs)です。
+ *
+ * ⚠️ 頭出しの後は確かめずに、すぐ音量を上げます。XPERIA は頭出しの着く所が毎回 −40〜+66ms ばらつくので、
+ *    鳴り始めが数十ms ずれることがあります(v324 の実機で +69ms)。揃えてから音を出すと曲の頭が欠けるので、
+ *    このままにしています(syncWarmup の【頭からを直さなかった理由】)。
+ *
+ * @param {Object} countdown - syncCountdown(この約束)
+ */
+function syncFireSeek(countdown){
+
+    const plan = countdown.plan;
+    const deck = audioPlayer;
 
     const issuedAtMs = performance.now();
 
@@ -6361,7 +7120,7 @@ function syncFire(){
     const rate = getSyncDeckBaseRate(deck);
 
     /*
-    遅れたぶん、狙う位置を先へずらします(上の【遅れの打ち消し】)。
+    遅れたぶん、狙う位置を先へずらします(syncFire の【遅れの打ち消し】)。
     万一早く起きた(マイナス)時も同じ式で手前へずらせますが、曲の頭より
     前(0秒未満)には行けないので、0で止めます。
     */
@@ -6436,6 +7195,173 @@ function syncFire(){
 }
 
 /**
+ * 【v325】開始の瞬間に、音量0のまま「再開と同じ流れ」(5-5 の③〜⑥)へ引き渡します。
+ *
+ * syncFire が、続きからで先に鳴らす間に揃わなかった時・曲が止まっていた時に呼びます(保険。ふつうは揃っている)。
+ * 再開の約束(syncResume)を「スタートの約束」(kind が "start")として作り、③(syncResumeFire)から始めます。
+ *
+ *     合わせる拍     = 狙いの位置(plan.targetSec。止めた位置の直後の拍)
+ *     合わせる瞬間   = 開始の瞬間(countdown.wPerfMs = みんなの拍 − 自分の遅延)
+ *     頭出しの待ち   = 先に鳴らす間に測った値(syncSeekLagMs。無ければ予備の値)
+ *     → ③は「今(開始の瞬間の SYNC_SEEK_LEAD_MS 前。syncFire が呼ばれる時)」に、命令の遅れ + 40ms 先を狙って
+ *       頭出しする。④⑤で揃えてから音を出す(⑥ raiseSyncResume)。その間(約0.5〜1.5秒)は聞こえません
+ *
+ * 走行タイマーは今までどおり開始の瞬間から数えます(finishSyncStart → showSyncLock)。
+ * 揃えている間も数えます(js/sync-lock.js の isSyncRunMoving は、スタートの約束では止めない)。
+ *
+ * ------------------------------------------------------------
+ * 【音量】
+ *
+ * 先に鳴らす間、デッキの音量つまみは0です(syncWarmup)。ここでは全体の音量つまみも0にします
+ * (setSyncResumeVolume。再開と同じ = 揃えている最中に ⏸ を押された時、止める前の取りやめが
+ * デッキの音量つまみを1に戻しても漏れないように。冒頭の【なぜ全体の音量つまみで…】)。
+ * デッキの音量つまみは0のまま残すので、約束に deckGainZero を立てます。音を出す時(raiseSyncResume)は
+ * 両方を上げ、合わせずに取りやめた時(cancelSyncResume)はデッキの方も1に戻します
+ * (戻し忘れると、全体のつまみだけ上がって**無音のまま鳴ります**)。
+ *
+ * ------------------------------------------------------------
+ * 【曲が止まっていた時】
+ *
+ * (イヤホンの ⏸ が先に鳴らす間に届いた・画面が消えていて play() が断られた〔v249〕など)
+ * スタートを終えてから(finishSyncStart)、止めた時と同じ約束を作り(handleSyncPause)、鳴らし直します。
+ * 鳴り始めたら、再開と同じく合わせ直します(handleSyncPlay)。鳴らせなかった時は、その約束のまま
+ * 「止めています」になり、イヤホンかロック画面のスライドで再開すると合わせ直します(checkSyncStartedPlaying と同じ形)。
+ * 止めた位置は狙いの位置にします(そこから合わせる。v324 までの「頭出しで揃える」の保険と同じ所)。
+ * (v324 までは、頭出しで揃えるやり方に回して、合わせずに鳴らし直していました)
+ *
+ * @param {Object} countdown - syncCountdown(この約束)
+ * @param {string} why       - 引き渡す理由(🐛パネル用)
+ */
+function handOffSyncStartToResume(countdown,why){
+
+    const plan = countdown.plan;
+    const deck = audioPlayer;
+    const track = getDeckTrack(deck);
+
+    // 先に鳴らす間の寄せる係が残っていたら止めて、本来の速さに戻します(位置を動かす前に)
+    if(countdown.chase){
+
+        countdown.chase.stop(null);
+
+        countdown.chase = null;
+
+    }
+
+    // ---- 曲が止まっていた時(上の【曲が止まっていた時】)----
+    if(deck.paused){
+
+        finishSyncStart();
+
+        handleSyncPause();
+
+        if(syncResume){
+
+            syncResume.pausedSec = plan.targetSec;
+            syncResume.deckGainZero = true;
+
+        }
+
+        // 【開発用調査ログ】(v325)
+        console.log("同期モード ③ 開始の瞬間に曲が止まっていました → 鳴らし直して、みんなの拍に揃えてから音を出します");
+
+        const playing = deck.play();
+
+        if(playing && typeof playing.catch === "function"){
+
+            playing.catch(function(error){
+
+                console.error("同期モード ③ 再生に失敗 :",error.name,error.message);
+
+            });
+
+        }
+
+        return;
+
+    }
+
+    // 頭出しの待ち(上の説明)
+    const lagMs = (syncSeekLagMs !== null) ? syncSeekLagMs : SYNC_SEEK_LEAD_MS;
+
+    /*
+    合わせ直しを邪魔されずに続けられる所(約束の limitSec)。decideSyncResumeTarget と同じ決め方です
+    (🎬頭出し接続なら曲の終わり・それ以外は繋ぐ位置)。スタートの狙いの位置は、どちらも繋ぐ位置から十分手前です
+    (続きからは buildSyncResumePlan が20秒の余裕を確かめている)。
+    */
+    let limitSec = NaN;
+
+    if(track){
+
+        if(isSyncHeadConnectStyle()){
+
+            limitSec = (isFinite(deck.duration) && deck.duration > 0) ? deck.duration : track.duration;
+
+        }
+        else{
+
+            limitSec = getConnectAtSec(track);
+
+        }
+
+    }
+
+    const resume = {
+        kind:"start",
+        phase:"aligning",
+        deck:deck,
+        track:track,
+        pausedSec:plan.targetSec,
+        atSongEnd:false,
+        limitSec:limitSec,
+        note:why,
+        playAtMs:countdown.wPerfMs,
+        movedAtMs:performance.now(),
+        moved:true,
+        targetSec:plan.targetSec,
+        wPerfMs:countdown.wPerfMs,
+        lagMs:lagMs,
+        seekCount:0,
+        firstLagMs:lagMs,
+        firstLagMeasured:(syncSeekLagMs !== null),
+        checks:[],
+        timerIds:[],
+        chase:null,
+        deckGainZero:true
+    };
+
+    /*
+    ⚠️ 約束を置くのは finishSyncStart() より**前**です。あちらが syncCountdown を null にした瞬間から、
+       isSyncWarmingUp() が約束を見てノリノリアシストを止め続けられるように(間が空くと、その一瞬に
+       見張りが起きて、まだ聞こえない曲の上にカチッを予約するおそれがある)。
+    */
+    syncResume = resume;
+
+    setSyncResumeVolume(deck,0);
+
+    /*
+    続きからで、0.4拍前の印がもう外れていた(揃った後に、見張りの決着が遅れて揃わなかった側になった、まれな時)は、
+    もう予約されたカチッを取り消させます(約束があるので、見張りは予約を取り消して終わる)。
+    */
+    if(countdown.metronomeReleased === true){
+
+        kickSyncMetronome("開始の瞬間に揃えるので、予約したカチッを取り消す");
+
+    }
+
+    finishSyncStart();
+
+    // 【開発用調査ログ】(v325)
+    console.log(
+        "同期モード ③ 開始の瞬間 : " + why,
+        "→ 音量0のまま、みんなの拍に揃えてから音を出します(再開と同じやり方。頭出しの待ち " + Math.round(lagMs) + "ms" +
+        (syncSeekLagMs !== null ? "" : "・予備の値") + ")"
+    );
+
+    syncResumeFire(resume);
+
+}
+
+/**
  * 「追いかけて揃える」やり方のスタート:音量を上げるだけです(v230)。
  *
  * 先に鳴らしている間に、曲はもう居るべき位置に揃っています。ここで
@@ -6448,6 +7374,13 @@ function syncFire(){
  * ⚠️ v231までは2.で「消音を戻して」いました。その瞬間に曲の位置が約60ms先へ
  *    跳んでいたので(確認B 後半 +60ms / 🔇のままなら確認C -1ms)、v232から
  *    消音は使いません(冒頭の【v232 音の出口と消音】)。
+ *
+ * 【v325】ここへ来るのは、先に鳴らす間に「40ms 先へ頭出し → 遅くするだけで寄せる」で揃った時だけです
+ * (countdown.align.state が "aligned"。syncFire が確かめる)。揃わなかった時は、音量0のまま
+ * 再開と同じ流れへ引き渡します(handOffSyncStartToResume)。
+ * デッキの音量つまみを30msで上げるのは v232 からと同じです。デッキの音量つまみは伸び縮みの部品の手前に
+ * あるので(js/deck.js の【回路のかたち】)、上げた瞬間の音は、部品の遅れ(0.15秒)の後に聞こえ始めます。
+ * 部品の中に残っている、上げる前の音は音量0なので、漏れません。
  *
  * @param {Object} countdown - syncCountdown(この約束)
  */
@@ -6479,7 +7412,7 @@ function syncRaiseChased(countdown){
     }
 
     console.log(
-        "同期モード ③ スタートしました : 頭出しなし(追いかけて揃えた曲の音量を上げるだけ)",
+        "同期モード ③ スタートしました : 開始の瞬間は頭出しなし(先に鳴らす間に揃えた曲の音量を上げるだけ。v325)",
         "/ 音量を上げた時刻 狙いの瞬間から " + formatSyncSignedMs(issuedAtMs - countdown.wPerfMs),
         "(位置はもう揃っているので、ずれても聞こえ始めが前後するだけ)"
     );
@@ -7360,6 +8293,8 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
 
   ⚠️ 同期スタートの「続きから」(先に鳴らす間の追いかけ補正)も、XPERIA で同じ形になります(v322 で +26ms)。
      今回は再開だけを直し、「続きから」は「みんなの拍の物差し」の時に一緒に見ます。
+     → 【v325】v324 の実機で「続きから」も XPERIA が +35・+42・+42ms 早かったので、物差しを待たずに、
+       スタートも再開と同じやり方にしました(syncWarmup の【v325 スタートも再開と同じ作りに】)。
      接続の助走は、寄せる時間が十数秒あるので、後から効いても最後には揃っています(v323 の XPERIA:★接続 3ms)。
 
   【v323 繋ぐ位置の近くで止めた時・曲が最後まで鳴り終わった時】
@@ -7619,6 +8554,11 @@ const SYNC_KEEP_AWAKE_TAG = "同期の一時停止";
     limitSec   … 【v323】合わせ直しを邪魔されずに続けられる所(曲の何秒目)。繋ぐ位置、または曲の終わり。
                  寄せてよいか(chaseSyncResume)・やり直す拍がはみ出していないか(syncResumeFire)を見るのに使う
     note       … 【v323】合わせる拍を、ふつうと違う決め方にした時の説明(🐛パネル用の文字。ふつうは "")
+    kind       … 【v325】"start" = 同期スタートの開始の瞬間に引き渡された約束(handOffSyncStartToResume)。
+                 無い(undefined)= 一時停止からの再開。違うのは🐛パネルの言い方と、揃えている間も走行タイマーを
+                 進めること(js/sync-lock.js の isSyncRunMoving)だけで、揃え方は同じ
+    deckGainZero … 【v325】デッキの音量つまみも0のままか(スタートの約束。先に鳴らす間に0にしたまま)。
+                 合わせずに取りやめる時に、デッキの方も1に戻すための印(cancelSyncResume)
 
 ⚠️ isSyncWarmingUp() は、これが null でない間 true を返します
    (止めている間・合わせ直している間は、ノリノリアシストを鳴らさない)。
@@ -7903,6 +8843,18 @@ function cancelSyncResume(why){
 
     syncResume = null;
 
+    /*
+    【v325】スタートの約束(handOffSyncStartToResume)では、デッキの音量つまみも0のままです(deckGainZero)。
+    全体のつまみだけ戻すと無音のまま鳴るので、まだ主役のデッキなら、デッキの方も1に戻します。
+    主役でなくなっていたら(次の曲へ繋がった など)、触りません(音量は接続の側が決めている)。
+    つまみが無い古いブラウザでは、下の setSyncResumeVolume がデッキの音量を戻します。
+    */
+    if(resume.deckGainZero === true && resume.deck === audioPlayer && hasDeckMaster()){
+
+        setDeckVolume(resume.deck,1);
+
+    }
+
     setSyncResumeVolume(resume.deck,1);
 
     // 【v245】寝ずの番(レイヤー5)の札も外します(合わせ直さないので、起こしておく理由が無い)
@@ -8000,6 +8952,12 @@ function handleSyncPause(){
 
     }
 
+    /*
+    【v325】スタートの約束(デッキの音量つまみが0のまま)を合わせている途中で止められた時は、その印を引き継ぎます
+    (cancelSyncResume の【v325】。竹弘の ⏸ なら止める前の取りやめで1に戻っていますが、Chrome が止めた時は0のまま)。
+    */
+    const deckGainZero = !!(syncResume && syncResume.deckGainZero === true && syncResume.deck === deck);
+
     clearSyncResumeTimers();
 
     /*
@@ -8029,7 +8987,8 @@ function handleSyncPause(){
         firstLagMeasured:false,
         checks:[],
         timerIds:[],
-        chase:null
+        chase:null,
+        deckGainZero:deckGainZero
     };
 
     /*
@@ -8272,7 +9231,8 @@ function scheduleSyncResumeFire(resume){
     止めるとほぼ必ず眠るので(v241 のテスト2:GALAXY 327秒・XPERIA 131秒)、これが
     無いと、再開のたびに本当の拍からずれた格子へ合わせ直してしまいます。
     */
-    fixSyncAnchorAfterSleep("一時停止から再開");
+    // 【v325】スタートの約束(handOffSyncStartToResume)の時は、🐛パネルの言い方だけ変えます
+    fixSyncAnchorAfterSleep(resume.kind === "start" ? "同期スタート" : "一時停止から再開");
 
     const lagMs = (syncSeekLagMs !== null) ? syncSeekLagMs : SYNC_SEEK_LEAD_MS;
 
@@ -8773,11 +9733,34 @@ function raiseSyncResume(resume,errMs){
     ⚠️ 約束を消す(syncResume = null)**前に**呼ぶこと。間が空くと、その一瞬だけ
        isSyncWarmingUp() が false になり、カチッを早めに予約されるおそれがあるため。
     */
-    holdSyncMetronomeUntilStart(resume.wPerfMs,"再開");
+    // 【v325】スタートの約束の時は、🐛パネルの言い方だけ変えます(揃え方・音の出し方は同じ)
+    const isStart = (resume.kind === "start");
+
+    holdSyncMetronomeUntilStart(resume.wPerfMs,isStart ? "スタート" : "再開");
 
     clearSyncResumeTimers();
 
     syncResume = null;
+
+    if(isStart){
+
+        // 【開発用調査ログ】(v325)開始の瞬間から音が出るまでの時間(曲の頭の聞こえない長さ)と、揃い方を実機で確かめるため
+        console.log(
+            "同期モード ③ スタート → みんなの拍に揃えてから音を出しました",
+            ": 開始の瞬間から音が出るまで " + Math.round(raisedAtMs - resume.playAtMs) + "ms",
+            "/ 確かめたずれ " + (errMs === null ? "測れず" : formatSyncSignedMs(errMs)),
+            "/ 頭出し " + resume.seekCount + "回 : " + resume.checks.join(" → "),
+            "/ 頭出しの待ちは" + (resume.firstLagMeasured ? "測った値" : "予備の値"),
+            "/ " + resume.note + " / " + resume.targetSec.toFixed(2) + "秒の位置を開始の瞬間に",
+            (connecting ? "/ 繋ぐ準備をやり直します" : "")
+        );
+
+        // 頭からと同じ「スタート位置の実測」の見出しで測ります(label を省く)
+        measureSyncAlignment(deck,resume.targetSec,resume.wPerfMs);
+
+        return;
+
+    }
 
     /*
     【開発用調査ログ】(v241。v242 で確かめた結果を足した)▶ から音が出るまでの時間と、揃い方を実機で確かめるため

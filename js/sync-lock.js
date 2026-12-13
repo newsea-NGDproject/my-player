@@ -195,13 +195,17 @@ const syncLock = {
  * syncResume(js/sync.js の 5-5)は、竹弘が止めた時に作られ、合わせ直しが
  * 終わると消える「再開の約束」です。これがある間は進めません。
  *
+ * (v325)ただし、同期スタートの開始の瞬間に引き渡された約束(kind が "start"。js/sync.js の
+ * handOffSyncStartToResume)の間は進めます。走り出しは開始の瞬間で、音を出すのが少し遅れるだけのためです
+ * (タイマーは今までどおり1拍目から数える)。
+ *
  * @return {boolean}
  */
 function isSyncRunMoving(){
 
     if(!syncState.running || !isNoriRunMode){ return false; }
 
-    if(syncResume){ return false; }
+    if(syncResume && syncResume.kind !== "start"){ return false; }
 
     if(!audioPlayer.paused){ return true; }
 
@@ -473,7 +477,10 @@ function refreshSyncLock(){
 
     }else if(syncResume){
 
-        stateChunks = ["⏳ みんなの拍に","合わせ直しています"];
+        // (v325)開始の瞬間に揃えている時は「合わせています」(js/sync.js の handOffSyncStartToResume)
+        stateChunks = (syncResume.kind === "start")
+            ? ["⏳ みんなの拍に","合わせています"]
+            : ["⏳ みんなの拍に","合わせ直しています"];
 
     }else{
 
