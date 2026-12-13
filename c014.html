@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v326)
+        ノリRun (v327)
         メインメニュー
 
     </title>
@@ -7101,6 +7101,120 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             margin-top:10px;
         }
 
+        /* ======================================================
+           同期モード ④ 🎯 精度を高める(音で合わせるリハーサル)(v327)
+        ====================================================== */
+        /*
+        ④の「🎯 精度を高める(音で合わせる)」で開く全画面です(合わせる人だけ)。
+        作りは上の 👀(#sync-beat-screen)と同じで、モニタ・メーター・パッド・ボタンの見た目は
+        👀 のもの(.sync-beat-* / .sync-nudge-*)を借ります。ここに書くのは、違う所だけです。
+
+          ・画面の縁は光らせない(.sync-beat-frame を置いていない)
+          ・自分の音のボタン(🔇 OFF / 🥁 カチッ / 📻 ピッ)。選んでいる音は海の青で塗る
+            (資料 docs/sync-rehearsal.html の画面の案と同じ。暁色のパッドと見分けるため)
+
+        ⚠️ z-index は 👀 と同じ5(ポップ #sync-dialog の10より下)。👀 と 🎯 は同時に開きません。
+        */
+        #sync-rehearsal-screen{
+            position:fixed;
+            inset:0;
+            z-index:5;
+
+            display:flex;
+            flex-direction:column;
+
+            background:linear-gradient(180deg,#1d1622 0%,#120e16 100%);
+            color:#f6edf2;
+        }
+
+        /*
+        ④の 🎯 のボタン。縁取りと文字を海の青にして、上の 👀(暁色の塗りつぶし)と見分けます
+        (ノリ注入の「🎯 精度を高める(C地点)」も青系)。
+        ⚠️ この画面の中の --main-blue は、必ず海の青です(.sync-beat-frame の --sync-flash-sea の説明)。
+        ⚠️ .sync-btn の border・color を上書きするので、このルールは .sync-btn より後ろに置くこと
+           (同じ強さのルールは、後ろに書いた方が勝つ決まり)。
+        */
+        #sync-panel .sync-rh-open-btn{
+            width:100%;
+            margin:4px 0 6px 0;
+
+            border-color:var(--main-blue);
+            color:var(--main-blue);
+        }
+
+        /* 画面の上の「イヤホンは片耳だけ …」は、聴き比べる一言より少し小さく */
+        #sync-panel .sync-rh-setup{
+            font-size:0.78rem;
+            color:rgba(255,255,255,0.6);
+        }
+
+        /* モニタの中は、大きな数字 → 一言 → メーターの順(👀 はメーターが上) */
+        #sync-panel .sync-rh-value{
+            margin:8px 0 0 0;
+        }
+
+        #sync-panel .sync-rh-meter{
+            margin-top:10px;
+        }
+
+        #sync-panel .sync-rh-sounds-title{
+            margin:0;
+
+            font-size:0.8rem;
+            text-align:center;
+
+            color:rgba(255,255,255,0.72);
+        }
+
+        /* 3つを横一列(中央を芯に左右対称) */
+        #sync-panel .sync-rh-sounds{
+            display:grid;
+            grid-template-columns:repeat(3,minmax(0,1fr));
+            gap:8px;
+
+            margin-top:-6px;
+        }
+
+        /* 音のボタン。パッドと同じ「ゴム」の見た目で、選んでいない時は縁が薄い */
+        #sync-panel .sync-rh-sound{
+            min-height:48px;
+            padding:6px 2px;
+
+            border:0;
+            border-radius:12px;
+
+            background:linear-gradient(180deg,#2a2230 0%,#1a141f 100%);
+            box-shadow:
+                inset 0 0 0 2px rgba(255,255,255,0.18),
+                0 3px 0 #0a070c;
+
+            color:rgba(255,255,255,0.7);
+            font:inherit;
+            font-size:0.95rem;
+            font-weight:bold;
+
+            /* 「🥁 カチッ」が2行に割れないように */
+            white-space:nowrap;
+
+            cursor:pointer;
+        }
+
+        #sync-panel .sync-rh-sound:active{
+            transform:translateY(2px);
+        }
+
+        /* 選んでいる音(js/sync.js の refreshSyncRehearsalScreen が .is-on を付ける) */
+        #sync-panel .sync-rh-sound.is-on{
+            background:var(--main-blue);
+
+            box-shadow:
+                inset 0 0 0 2px var(--main-blue),
+                0 0 12px var(--main-blue),
+                0 3px 0 #0a070c;
+
+            color:#ffffff;
+        }
+
         /* 「このスマホの時計」の下の一言は、時刻ボタンとの間を少し空けます */
         #sync-panel .sync-clock-note{
             text-align:center;
@@ -11486,6 +11600,21 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             </p>
 
             <!--
+                (v327)「🎯 精度を高める(音で合わせる)」。合わせる人だけに見せます(リードは基準なので出さない)。
+                押すと下の #sync-rehearsal-screen(全画面)が開き、イヤホンから自分の音が鳴ります。
+                リードの「🔊 もう一度カチッを鳴らす」と聴き比べて、1つの「タン」に合わせます。
+                見せる・隠すは js/sync.js の refreshSyncRehearsalOpenBtn。資料は docs/sync-rehearsal.html
+                (竹弘の答え Q1 2026-12-14:「👀 みんなの拍を見比べる」のすぐ下)
+            -->
+            <button type="button" id="sync-rh-open-btn" class="sync-btn sync-rh-open-btn" style="display:none;">🎯 精度を高める(音で合わせる)</button>
+
+            <p class="connect-note sync-beat-open-note" id="sync-rh-open-note" style="display:none;">
+                リードの「もう一度カチッを鳴らす」に、<br>
+                イヤホンの音を耳で重ねます。<br>
+                押さなくても走れます。
+            </p>
+
+            <!--
                 リードランナーだけに見せる「もう一度カチッを鳴らす」(v228)。
                 ランプが合わない人が叩き直すための音です。最初と同じリズムの
                 位置で鳴ります(js/sync.js の startSyncLeadClicks)。
@@ -11670,6 +11799,122 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             </div>
 
             <button type="button" id="sync-beat-close-btn" class="sync-btn sync-btn-primary sync-beat-wide sync-beat-close">終わる</button>
+
+        </div>
+
+    </div>
+
+    <!--
+        (v327)🎯 精度を高める(音で合わせるリハーサル)の全画面。合わせる人だけが開きます。
+
+        竹弘の実機(2026-12-13)「鳴り始めが揃わないと、合っているかを確かめられない」
+        「光の点滅では合わせられない(XPERIA は画面の応答も遅い)」→ 走る時と同じイヤホンで、
+        リードのカチッと自分の音を**耳で**聴き比べて合わせます(資料 docs/sync-rehearsal.html)。
+
+        作りは上の 👀(#sync-beat-screen)と同じ(DJ風のモニタとパッド)。違うのは3つ:
+          ・画面の縁を光らせない(目で合わせると、機種ごとの光の遅れが入るため)
+          ・自分の音を「🔇 OFF / 🥁 カチッ / 📻 ピッ」から選ぶ(竹弘の答え Q2)
+          ・「決定」「③の位置に戻す」「やめる」(やめる・下の帯の「<」は、開いた時の値に戻す)
+        中身は js/sync.js の 5-3d節(openSyncRehearsal / refreshSyncRehearsalScreen など)が書き換えます。
+
+        ⚠️ #sync-panel の**中**、本文(.license-body)の**外**に置きます(👀 の画面と同じ理由)。
+        ⚠️ パッドの見た目は 👀 のパッド(.sync-nudge-pad)を借ります。JS が拾うのは
+           「#sync-rehearsal-screen の中の .sync-nudge-pad」と data-rh-nudge なので、👀 のパッドとは混ざりません。
+    -->
+    <div id="sync-rehearsal-screen" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="sync-rh-title">
+
+        <div class="sync-beat-inner">
+
+            <p class="sync-beat-title" id="sync-rh-title">🎯 精度を高める</p>
+
+            <!-- 何と何を聴き比べるか(選んだ音で変わる。js/sync.js が書き換えます) -->
+            <p class="sync-beat-lead" id="sync-rh-lead"></p>
+
+            <p class="sync-beat-hint sync-rh-setup">
+                イヤホンは片耳だけ。リードの近くで、<br>
+                「🔊 もう一度カチッを鳴らす」を<br>
+                押してもらいます
+            </p>
+
+            <!-- DJ風の大きなモニタ(👀 と同じ見た目。拍の流れの絵は無し) -->
+            <div class="sync-beat-monitor">
+
+                <div class="sync-beat-mon-row">
+                    <span class="sync-beat-mon-label">● CUE</span>
+                    <span class="sync-beat-mon-bpm" id="sync-rh-mon-bpm">BPM--</span>
+                </div>
+
+                <p class="sync-nudge-value sync-rh-value" id="sync-rh-value">±0ms</p>
+                <p class="sync-nudge-caption" id="sync-rh-caption"></p>
+
+                <!-- ③の位置から、どれだけ早めた/遅らせたか(真ん中の線が③、丸い印が今) -->
+                <div class="sync-nudge-meter sync-rh-meter">
+                    <span class="sync-nudge-track"></span>
+                    <span class="sync-nudge-zero"></span>
+                    <span class="sync-nudge-mark" id="sync-rh-mark"></span>
+                </div>
+
+                <div class="sync-nudge-ends">
+                    <span>◀ 早める</span>
+                    <span>遅らせる ▶</span>
+                </div>
+
+            </div>
+
+            <!-- 自分の音(竹弘の答え Q2。絵文字はロック画面のノリノリアシストのボタンと同じ) -->
+            <p class="sync-rh-sounds-title">🎧 イヤホンの音</p>
+
+            <div class="sync-rh-sounds">
+                <button type="button" class="sync-rh-sound" data-rh-sound="off" aria-pressed="false">🔇 OFF</button>
+                <button type="button" class="sync-rh-sound" data-rh-sound="click" aria-pressed="false">🥁 カチッ</button>
+                <button type="button" class="sync-rh-sound" data-rh-sound="beep" aria-pressed="false">📻 ピッ</button>
+            </div>
+
+            <!-- 3分で止めた時などの知らせ(ふだんは隠れている) -->
+            <p class="sync-beat-hint" id="sync-rh-note" style="display:none;"></p>
+
+            <!-- パッド(👀 と同じ ±10・±50。早めるが左・遅らせるが右) -->
+            <div class="sync-nudge-pads">
+                <button type="button" class="sync-nudge-pad sync-nudge-early" data-rh-nudge="-50">
+                    <span class="sync-nudge-arrow">◀</span>
+                    <span class="sync-nudge-num">50</span>
+                    <span class="sync-nudge-word">早める</span>
+                </button>
+                <button type="button" class="sync-nudge-pad sync-nudge-early" data-rh-nudge="-10">
+                    <span class="sync-nudge-arrow">◀</span>
+                    <span class="sync-nudge-num">10</span>
+                    <span class="sync-nudge-word">早める</span>
+                </button>
+                <button type="button" class="sync-nudge-pad sync-nudge-late" data-rh-nudge="10">
+                    <span class="sync-nudge-arrow">▶</span>
+                    <span class="sync-nudge-num">10</span>
+                    <span class="sync-nudge-word">遅らせる</span>
+                </button>
+                <button type="button" class="sync-nudge-pad sync-nudge-late" data-rh-nudge="50">
+                    <span class="sync-nudge-arrow">▶</span>
+                    <span class="sync-nudge-num">50</span>
+                    <span class="sync-nudge-word">遅らせる</span>
+                </button>
+            </div>
+
+            <p class="sync-beat-hint">
+                「タタン」と2つに聞こえたら動かします。<br>
+                1つの「タン」になったら決定。
+            </p>
+
+            <button type="button" id="sync-rh-decide-btn" class="sync-btn sync-btn-primary sync-beat-wide">決定</button>
+
+            <button type="button" id="sync-rh-reset-btn" class="sync-btn sync-beat-wide">③の位置に戻す</button>
+
+            <button type="button" id="sync-rh-cancel-btn" class="sync-btn sync-beat-wide">やめる</button>
+
+            <!-- 迷った時のコツは、ボタンの下へ回した(決定がブラウザ版の高さ 637px でも、
+                 スクロールせずに見えるように。パソコンの書体で測った v327 の作業中の判断) -->
+            <p class="sync-beat-hint">
+                どちらが先か分からない時は、<br>
+                「ピッ」にするか、片方へ 50 動かして、<br>
+                タタンが広がったら逆へ
+            </p>
 
         </div>
 
