@@ -75,8 +75,26 @@ const SYNC_LOCK_SHEET_AUTO_CLOSE_MS = 10000;
 */
 const SYNC_LOCK_SLIDE_DONE_RATIO = 0.85;
 
-// 走行タイマーの表示を書き換える間隔(ミリ秒)。秒が変わった時だけ文字を書き換えます
+/*
+表示を書き換える間隔の上限(ミリ秒)。タイマーの文字は、秒が変わった時だけ書き換えます。
+
+(v321)v320 までは、この間隔でずっと書き換えていました(setInterval)。そのため、秒が変わってから
+画面に出るまで最大0.25秒遅れていました。v321 からは、タイマーの秒の変わり目に合わせて書き換え
+(下の SYNC_LOCK_TIMER_MARGIN_MS と scheduleSyncLockRefresh)、この 0.25秒は「長くてもこれだけ
+待てば書き換える」上限として残しています。いまの状態の文・スライドの文字・アシストのボタンは、
+知らせ無しに変わることがある(みんなの拍への合わせ直しが終わった瞬間など)ので、
+0.25秒ごとの書き換えも続けます。
+*/
 const SYNC_LOCK_REFRESH_MS = 250;
+
+/*
+タイマーの秒の変わり目から、どれだけ後に書き換えるか(ミリ秒。v321)。
+
+ちょうどの時刻を狙うと、setTimeout が1ms ほど早く呼ばれた時に、まだ前の秒のまま書いてしまいます。
+少し後にずらしておけば、変わり目を確実に越えてから書けます。15ms は、④の時計の表示
+(js/sync.js の SYNC_CLOCK_TICK_MARGIN_MS)と同じ考え方・同じ値です。人の目には分かりません。
+*/
+const SYNC_LOCK_TIMER_MARGIN_MS = 15;
 
 /*
 (1)のスライドの文字と、つまみの記号(v249)。いまの状態で入れ替えます。
@@ -149,7 +167,11 @@ const syncLock = {
     // メニューを自動で閉じる予約(setTimeout の番号)。0 = 予約なし
     sheetTimerId: 0,
 
-    // 表示を書き換える係(setInterval の番号)。0 = 動いていない
+    /*
+    表示を書き換える次の予約(setTimeout の番号)。0 = 予約なし。
+    (v321)v320 までは setInterval の番号でした。秒の変わり目に合わせるため、毎回次の時刻を
+    計算して予約し直す形にしました(scheduleSyncLockRefresh)。
+    */
     refreshId: 0,
 
     // 最後に書いたタイマーの文字(同じなら書き換えない)
@@ -218,11 +240,8 @@ function showSyncLock(firstBeatPerfMs){
 
     refreshSyncLock();
 
-    if(!syncLock.refreshId){
-
-        syncLock.refreshId = setInterval(refreshSyncLock,SYNC_LOCK_REFRESH_MS);
-
-    }
+    // (v321)秒の変わり目に合わせた書き換えを始めます(v320 までは 0.25秒おきの setInterval)
+    scheduleSyncLockRefresh();
 
     // 【開発用調査ログ】(v248)
     console.log("同期モード ④ ロック画面を出しました(音量以外の操作をロック)");
@@ -240,9 +259,10 @@ function hideSyncLock(why){
 
     clearSyncLockSheetTimer();
 
+    // (v321)setInterval から setTimeout の予約に変えたので、取り消しも clearTimeout
     if(syncLock.refreshId){
 
-        clearInterval(syncLock.refreshId);
+        clearTimeout(syncLock.refreshId);
 
         syncLock.refreshId = 0;
 
@@ -358,8 +378,66 @@ function clearSyncLockSheetTimer(){
 // ==========================================================
 
 /**
+ * 次の書き換えを予約します(v321)。
+ *
+ * 待つ時間は、次の2つのうち短い方です。
+ *
+ *     ・タイマーの秒の変わり目 + 15ms(SYNC_LOCK_TIMER_MARGIN_MS)
+ *         → 変わり目の直後に書き換えるので、数字が変わるのが遅れて見えない
+ *     ・0.25秒(SYNC_LOCK_REFRESH_MS)
+ *         → 止めている間(変わり目が来ない)も、状態の文などを書き換え続ける
+ *
+ *     例:変わり目まで 0.6秒 → 0.25秒後 → 0.25秒後 → 変わり目 + 15ms → …
+ *
+ * 予約は1つだけです。呼ぶたびに前の予約を取り消してから入れ直すので、
+ * どこから何回呼んでも、書き換えの係が2重に動くことはありません。
+ *
+ * setTimeout は「何ミリ秒後にこの関数を1回呼んで」と頼む命令です。
+ * 1回きりなので、呼ばれた先(tickSyncLockRefresh)でまた次を予約します。
+ */
+function scheduleSyncLockRefresh(){
+
+    if(syncLock.refreshId){
+
+        clearTimeout(syncLock.refreshId);
+
+        syncLock.refreshId = 0;
+
+    }
+
+    if(!syncLock.shown){ return; }
+
+    let waitMs = SYNC_LOCK_REFRESH_MS;
+
+    // 止めている間は Infinity が返るので、0.25秒のまま
+    const toNextSecondMs = getRunTimerMsToNextSecond();
+
+    if(toNextSecondMs < SYNC_LOCK_REFRESH_MS){
+
+        waitMs = toNextSecondMs + SYNC_LOCK_TIMER_MARGIN_MS;
+
+    }
+
+    syncLock.refreshId = setTimeout(tickSyncLockRefresh,waitMs);
+
+}
+
+/**
+ * 予約した時刻に呼ばれ、表示を書き換えて、次を予約します(v321)。
+ */
+function tickSyncLockRefresh(){
+
+    syncLock.refreshId = 0;
+
+    refreshSyncLock();
+
+    scheduleSyncLockRefresh();
+
+}
+
+/**
  * タイマー・いまの状態・スライドの文字・アシストのボタンを書き換えます
- * (0.25秒ごと + 曲の知らせの時)。
+ * (秒の変わり目・最大0.25秒ごと〔v321。scheduleSyncLockRefresh〕+ 曲の知らせの時)。
  */
 function refreshSyncLock(){
 
@@ -910,5 +988,21 @@ if(syncLockEl){
         bindDeckEvent("play",refreshSyncLock);
 
     }
+
+    /*
+    (v321)画面をつけた瞬間に、すぐ書き換えて予約を入れ直します。
+    画面が消えている間は、Chrome が setTimeout をまとめて遅らせることがあるので、
+    つけた瞬間に古い時間が見えないようにするためです。
+    document.hidden は「いまページが見えていないか」を返す値です。
+    */
+    document.addEventListener("visibilitychange",function(){
+
+        if(document.hidden || !syncLock.shown){ return; }
+
+        refreshSyncLock();
+
+        scheduleSyncLockRefresh();
+
+    });
 
 }

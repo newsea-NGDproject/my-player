@@ -261,6 +261,40 @@ function isRunTimerMoving(){
 
 }
 
+/**
+ * 表示の秒(formatRunTimer)が次に変わるまでの時間(ミリ秒)を返します(v321)。
+ *
+ * 画面に出す側が「秒の変わり目」に合わせて書き直すために使います(js/sync-lock.js の
+ * scheduleSyncLockRefresh)。v320 までは 0.25秒おきに書き直していたので、秒が変わってから
+ * 画面に出るまで最大0.25秒遅れていました。竹弘の実機(2026-12-12)で、3台並べると XPERIA だけ
+ * 数字の変わる瞬間が遅れて見えたのは、これも一因でした(主な原因はスマホの時計のずれ。
+ * c014.html の ④ の注意書きのコメント)。
+ *
+ *     時間が進んでいる時 … 次の秒までの時間。formatRunTimer は秒を切り捨てるので、
+ *                           「1000 −(数えた時間を 1000 で割った余り)」
+ *     進んでいない時     … Infinity(止めている間は数字が変わらない)
+ *
+ * まだ1拍目の瞬間が来ていない時(数え始めの時刻が少し先。同期スタートで、曲を少し早めに
+ * 鳴らし始めた時など)は、その瞬間までの時間も足します(settleRunTimer は、その瞬間までは数えない)。
+ *
+ * ⚠️ 「次の秒までの時間」は、その間ずっと時間が進み続けた場合の値です。途中で止めれば
+ *    変わり目は来ないので、使う側は長く待ちすぎないように上限を決めておくこと。
+ *
+ * @return {number} ミリ秒(0 より大きい数)/ 進んでいない時は Infinity
+ */
+function getRunTimerMsToNextSecond(){
+
+    const elapsedMs = getRunTimerElapsedMs();
+
+    if(!isRunTimerMoving()){ return Infinity; }
+
+    // まだ1拍目の瞬間が来ていない分(来ていれば 0)
+    const aheadMs = Math.max(0,runTimer.lastPerfMs - performance.now());
+
+    return aheadMs + (1000 - (elapsedMs % 1000));
+
+}
+
 
 // ==========================================================
 // 4. 表示の形

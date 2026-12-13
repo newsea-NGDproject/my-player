@@ -2038,10 +2038,13 @@ function refreshSyncLatencyStep(){
         「(このタップは数えません)」は v229 で足しました。測りはじめる
         合図のタップを1回目と数えて「12回叩いたのに終わらない」となるのを
         防ぐためです(竹弘の報告「測り直すと1回目が反映されない」の一因)。
+
+        (v321)2行目を「イヤホン」から「イヤホン・スピーカー」にしました(段の見出しと同じ。
+        スピーカーでも約0.3秒の遅れがあるため。c014.html の ② のコメント)。
         */
         sub = syncState.latencyNotice ||
               "押すと ピッ が鳴り始めます(このタップは数えません)。<br>" +
-              "一緒に走る時のイヤホンで測ってください";
+              "走る時と同じイヤホン・スピーカーで測ってください";
 
     }
     else if(phase === "measuring"){
@@ -2079,10 +2082,12 @@ function refreshSyncLatencyStep(){
         small = "ms";
 
         /*
-        竹弘の指定どおりの文:『あなたのBluetooth遅延の値はXXです。』
+        v320 までは竹弘の指定どおりの文:『あなたのBluetooth遅延の値はXXです。』
+        (v321)「このスマホの音の遅れは XX ms です」にしました(竹弘 OK 2026-12-12)。
+        スピーカーで測っても約0.3秒出るので、「Bluetooth」と書くと「スピーカーなのに?」と迷うためです。
         前回の値を出している時は、それと分かる言い方にします。
         */
-        caption = (syncState.latencyFromSaved ? "前回測った値は" : "あなたのBluetooth遅延の値は") +
+        caption = (syncState.latencyFromSaved ? "前回測った値は" : "このスマホの音の遅れは") +
                   "<br><b>" + syncState.latencyMs + "ms</b> です";
 
         if(syncState.latencyNotice){
@@ -2100,7 +2105,8 @@ function refreshSyncLatencyStep(){
         }
         else if(syncState.latencyFromSaved){
 
-            sub = "イヤホンが同じなら、<br>このまま使えます";
+            // (v321)「イヤホン」→「イヤホン・スピーカー」(段の見出しにそろえた)
+            sub = "イヤホン・スピーカーが同じなら、<br>このまま使えます";
 
         }
         else if(isSyncSpreadLarge()){
@@ -2114,9 +2120,11 @@ function refreshSyncLatencyStep(){
             /*
             前回の値から大きく離れた時(v223)。イヤホンを替えたのなら
             正しい変化なので、止めずに一言添えるだけにします。
+            (v321)「同じイヤホンなら」→「同じイヤホン・スピーカーなら」(段の見出しにそろえた)。
+            長くなったので、意味の塊の「なら、」の後で改行します。
             */
             sub = "⚠️ 前回(" + syncState.latencyPrevMs + "ms)と大きく違います<br>" +
-                  "同じイヤホンなら、もう一度測ってみてください";
+                  "同じイヤホン・スピーカーなら、<br>もう一度測ってみてください";
 
         }
         else{
@@ -2716,6 +2724,9 @@ function finishSyncMeasure(){
  *   ⚠️ ただし Bluetooth の遅れは、**端末によって見込みに入ったり入らなかったりします**。
  *       XPERIA … Bluetooth にすると out が 約220 → 約380ms に増える(入る)
  *       S26    … Bluetooth でも out は 216〜224ms のまま(入らない)。測った値は 603ms(v319 の実機)
+ *                (v320 の実機 2026-12-12:同じ S26 でも、Bluetooth の音の道が開き直された後〔音の出口が約0.2秒と
+ *                 約0.5秒止まった直後〕に out が 216 → 456ms へ増えた = 同じ端末・同じ日でも、後から入ることがある。
+ *                 下の範囲はどちらでも 603ms を選ぶ〔456 なら 見込み 557 → 407〜1007ms〕)
  *
  *   そこで、範囲は見込みを基準に「見込み − 150ms 〜 見込み + 450ms」にします。
  *   −150 と +450 は v318 までの決め打ちの範囲と同じ数です(SYNC_LATENCY_WINDOW_MIN_MS のコメント):
