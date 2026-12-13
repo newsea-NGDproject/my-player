@@ -456,6 +456,8 @@ const CONNECT_RESEEK_THRESHOLD_SEC = 0.03;
 
 動きの詳しい説明は startDeckChase() のコメントにあります。
 ⚠️ 同期モードのスタート(js/sync.js)も、同じ関数を使っています。
+   (v322)同期モードの一時停止からの再開(js/sync.js の chaseSyncResume)も使います。
+   あちらは下の3つの定数の代わりに、細かく・速く寄せる値を渡します(startDeckChase の opts)。
 */
 
 /*
@@ -2099,6 +2101,9 @@ async function startPreRoll(nextTrackId,remainSec){
  *   4. ずれ = (今の位置 − 居るべき位置) ÷ 本来の速さ  ← 実秒に直す
  *   5. ずれ ÷ CHASE_TAU_SEC だけ速さを変える(±10%まで)
  *
+ *   (v322)「0.2秒」「CHASE_TAU_SEC」「±10%」は、opts で渡せば変えられます(下の opts.tickMs ほか)。
+ *   渡すのは、同期モードの一時停止からの再開(js/sync.js の chaseSyncResume)だけです。
+ *
  * ------------------------------------------------------------
  * 【⚠️ 本来の速さに戻すのは「自分が変えた値のままの時」だけ】
  *
@@ -2118,11 +2123,25 @@ async function startPreRoll(nextTrackId,remainSec){
  * @param  {Function}         opts.getExpectedSec - (本来の速さ)を受け取り、いま居るべき位置
  *                                                  (曲内秒)を返す。決まらない時は null
  * @param  {Function}         opts.isAlive        - まだ続けてよいなら true
+ * @param  {number}           [opts.tickMs]       - (v322)何msごとに測り直すか。省くと CHASE_TICK_MS
+ * @param  {number}           [opts.tauSec]       - (v322)ずれを縮める速さ(秒)。省くと CHASE_TAU_SEC
+ * @param  {number}           [opts.maxRateDev]   - (v322)速さを変える上限(0.15 = ±15%)。省くと CHASE_MAX_RATE_DEV
  * @return {Object} 補正の係。stop(理由) で止める(理由を渡すと結果を🐛パネルへ)
  */
 function startDeckChase(opts){
 
     const deck = opts.deck;
+
+    /*
+    (v322)測る間隔・縮める速さ・上限は、渡されなければ上の定数のままです
+    (接続の助走・同期スタートの「続きから」は渡さないので、v321 までと1つも変わりません)。
+    同期モードの一時停止からの再開(js/sync.js の chaseSyncResume)だけが、▶ から音が出るまでを
+    短くするために、細かく・速く寄せる値を渡します。
+    「opts.tickMs > 0」は、渡されなかった(undefined)時に false になります(undefined は数と比べると必ず false)。
+    */
+    const tickMs = (opts.tickMs > 0) ? opts.tickMs : CHASE_TICK_MS;
+    const tauSec = (opts.tauSec > 0) ? opts.tauSec : CHASE_TAU_SEC;
+    const maxRateDev = (opts.maxRateDev > 0) ? opts.maxRateDev : CHASE_MAX_RATE_DEV;
 
     const chase = {
         stopped   : false,
@@ -2215,7 +2234,7 @@ function startDeckChase(opts){
 
     const next = function(){
 
-        chase.timerId = setTimeout(tick,CHASE_TICK_MS);
+        chase.timerId = setTimeout(tick,tickMs);
 
     };
 
@@ -2327,7 +2346,7 @@ function startDeckChase(opts){
         8割で見ているのは、ぎりぎりまで粘って間に合わないのを避けるためです。
         */
         if(absErrSec > CHASE_RESEEK_SEC &&
-           absErrSec > CHASE_MAX_RATE_DEV * workSec * 0.8 &&
+           absErrSec > maxRateDev * workSec * 0.8 &&
            workSec >= CHASE_RESEEK_MIN_WORK_SEC &&
            chase.reseeks < CHASE_MAX_RESEEKS &&
            expectedSec >= 0){
@@ -2364,9 +2383,9 @@ function startDeckChase(opts){
             遅れている(errSec がマイナス)なら dev はプラス = 速くする。
             進みすぎ(プラス)ならマイナス = 遅くする。
             */
-            dev = -errSec / CHASE_TAU_SEC;
+            dev = -errSec / tauSec;
 
-            dev = Math.max(-CHASE_MAX_RATE_DEV,Math.min(CHASE_MAX_RATE_DEV,dev));
+            dev = Math.max(-maxRateDev,Math.min(maxRateDev,dev));
 
         }
 

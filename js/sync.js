@@ -7282,9 +7282,25 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
     ③ その瞬間より「頭出しの待ち」ぶん前に、その拍へ頭出しする
     ④【v242】曲が動き出したら、音量0のまま位置を測って「揃ったか」を確かめる
          ・ずれが SYNC_RESUME_VERIFY_OK_MS(±12ms)以内 → 30msで音量を上げる
-         ・外れていた → その場で測った頭出しの待ちで、次の格子の拍へもう一度頭出し
-           (頭出しは最大 SYNC_RESUME_SEEK_MAX 回。最後の回は外れていても音量を上げる)
-    → 同期スタートの「頭出しで揃える」(syncFire)を短くしたものです
+         ・【v322】大きく外れていた(SYNC_RESUME_RESEEK_MS = 120ms 超)→ その場で測った
+           頭出しの待ちで、次の格子の拍へもう一度頭出し(頭出しは最大 SYNC_RESUME_SEEK_MAX 回)
+         ・【v322】それ以外 → ⑤へ
+    ⑤【v322】音量0のまま、速さを少し変えて寄せる(追いかけ補正。chaseSyncResume)
+         ・ずれが SYNC_RESUME_CHASE_OK_MS(±6ms)以内に2回続けて入ったら、本来の速さに戻して音量を上げる
+         ・SYNC_RESUME_CHASE_MAX_MS(1.5秒)たっても入らなければ、そのまま音量を上げる(無音のままにしない)
+    ⑥ 本来の速さのまま、伸び縮みの部品の遅れ(0.15秒)を待って、30msで音量を上げる(raiseSyncResume)
+    → 同期スタートの「頭出しで揃える」(syncFire)を短くしたものに、接続の助走と同じ
+      追いかけ補正(js/connect.js の startDeckChase)を足した形です
+
+  【v322 なぜ⑤を足したのか】
+  v321 の実機テスト(2026-12-13)で、再開位置の実測が S20 +15・+57・+58・−11 / S26 +16・+60・+14ms と
+  ばらつき、2台の拍がそのたびに 40〜50ms 割れました(竹弘「停止解除して復帰した際、アシストが合ってない時がある」)。
+  v312 より前は ±10ms 以内でした。新しい伸び縮み(v312)と音の出口のゆとり 大きめ(v315)で音の通り道が変わり、
+  **頭出しのたびに着く位置が −23〜+66ms の間でばらつく**ようになったためと見ています(頭出しの直後から、
+  曲の位置が経った時間より先へ進む = 「本当の待ち」がマイナスになる)。v242 のやり直し(もう一度頭出し)では、
+  次の頭出しもまた別の所に着くので揃いません(S26:1回目 −23 → やり直して +68ms)。
+  速さを変えて寄せるやり方は頭出しをしないので、新しいばらつきが生まれません
+  (接続の助走はこのやり方なので、v315 の後も接続は ±5ms で揃っている)。
 
   竹弘の目標:**▶ から音が出るまで1秒に近づける**(それ以上だとタップミスと
   思って、もう一度押してしまうため)。見込みは、ふつう 0.4〜1秒ほど:
@@ -7292,6 +7308,14 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
       出口を起こす(0.01〜0.5秒)+ 頭出しの待ち(25〜50ms)
       + 余裕(SYNC_RESUME_MIN_LEAD_MS)+ 次の格子の拍まで(0〜1拍。ピッチ130なら0〜0.46秒)
       + 確かめる時間(約0.1秒)。やり直した時は、さらに約0.5秒
+
+  ⚠️ v322 から、2回目の頭出し(約0.5秒)の代わりに⑤で寄せる間が入ります。試験
+     (sandbox/test-sync-resume-chase-v322.html)では、v321 の実機のずれ −23〜+68ms で 0.5〜1.2秒
+     (平均 約0.8秒)・120ms 近いずれで 1.2〜1.5秒。だから🐛の「▶ から音が出るまで」は、ふつう
+     1.0〜1.8秒になる見込みです(v321 の実機は 0.79〜1.02秒。竹弘の目標の1秒より長くなる)。
+     実際に聞こえ始めるのは、それに伸び縮みの部品の遅れ(0.15秒。raiseSyncResume)を足した時です(v312 から同じ)。
+     竹弘 OK 2026-12-13「直し方はOKです。先に直して下さい」。
+     ずれが最初から ±12ms 以内の時は、今までどおり⑤を飛ばします。
 
   ⚠️ v241 の実機テスト(2026-10-18)で、XPERIA は頭出しの待ちが再開のたびに
      26〜112ms とばらつき、再開位置が +11 / +15 / −87 / +59ms と外れました
@@ -7398,7 +7422,9 @@ const SYNC_RESUME_MOVED_SEC = 0.03;
                                      収まっていた ±8ms より少し広くしてある
     SYNC_RESUME_SEEK_MAX           … 頭出しの回数の上限(最初の1回 + やり直し)。
                                      やり直すたびに約0.5秒延びるので、竹弘の目標(1秒)と
-                                     相談して2回まで
+                                     相談して2回まで。
+                                     (v322)やり直すのは、ずれが SYNC_RESUME_RESEEK_MS を超えた時だけ。
+                                     それより小さいずれは、頭出しせずに速さで寄せる(冒頭の【流れ】⑤)
     SYNC_RESUME_VERIFY_MOVED_SEC   … 頭出しした位置から、これだけ(実秒)進んでから測る
                                      (動き出した直後は位置の読みがまだ落ち着かないため)
     SYNC_RESUME_VERIFY_SAMPLES     … 何回測って平均するか
@@ -7412,6 +7438,37 @@ const SYNC_RESUME_VERIFY_MOVED_SEC = 0.03;
 const SYNC_RESUME_VERIFY_SAMPLES = 2;
 const SYNC_RESUME_VERIFY_INTERVAL_MS = 30;
 const SYNC_RESUME_VERIFY_WAIT_MAX_MS = 800;
+
+/*
+【v322】確かめて外れていた時に、速さを少し変えて寄せる時の決めごと(冒頭の【流れ】⑤・chaseSyncResume)。
+
+    SYNC_RESUME_RESEEK_MS      … ずれがこれ(ms)を超えた時だけ、寄せずにもう一度頭出しする。
+                                 v321 の実機の頭出しのばらつきは −23〜+66ms。XPERIA は頭出しの待ちそのものが
+                                 長くばらつき、−183ms 外れたことがある(v246)。そういう大外れは、測った待ちで
+                                 頭出しし直した方が早い(v242 のやり直しは、この時のためにそのまま残す)
+    SYNC_RESUME_CHASE_TICK_MS  … 何msごとに測って速さを変えるか(接続の助走は 200ms。音を出すまでを
+                                 短くしたいので細かく)
+    SYNC_RESUME_CHASE_TAU_SEC  … ずれを縮める速さ(秒)。0.3秒なら、ずれが30msの時に10%速く(遅く)する
+                                 (接続の助走は 0.8秒。音量0なので速く寄せても聞こえない)
+    SYNC_RESUME_CHASE_MAX_DEV  … 速さを変える上限(±15%)。1秒で約150msぶん寄せられる。
+                                 位置の読み取りのばらつき(±4ms ほど)が速さに効くのは ±1.3% ほどで、上限には届かない
+    SYNC_RESUME_CHASE_OK_MS    … ずれがこれ(ms)以内に入ったら「揃った」
+    SYNC_RESUME_CHASE_OK_COUNT … 何回続けて入ったら音量を上げるか(1回だけだと、読み取りのばらつきで
+                                 たまたま入っただけのことがあるため)
+    SYNC_RESUME_CHASE_MAX_MS   … 寄せ始めてから、この時間(ms)たっても揃わなければ、そのまま音量を上げる
+                                 (無音のままにしない。15% で 1.5秒なら約200ms 寄せられるので、ふつうは届く)
+    SYNC_RESUME_CHASE_ROOM_SEC … 繋ぐ位置まで、これ(実秒)より近い時は寄せずに音量を上げる。寄せている間に
+                                 次の曲へ繋がると、主役のデッキが替わって音量0のまま残るため
+                                 (寄せる時間の上限 1.5秒 + 余裕)
+*/
+const SYNC_RESUME_RESEEK_MS = 120;
+const SYNC_RESUME_CHASE_TICK_MS = 100;
+const SYNC_RESUME_CHASE_TAU_SEC = 0.3;
+const SYNC_RESUME_CHASE_MAX_DEV = 0.15;
+const SYNC_RESUME_CHASE_OK_MS = 6;
+const SYNC_RESUME_CHASE_OK_COUNT = 2;
+const SYNC_RESUME_CHASE_MAX_MS = 1500;
+const SYNC_RESUME_CHASE_ROOM_SEC = 3;
 
 /*
 【v245】寝ずの番(レイヤー5。js/keep-awake.js)に掛ける札の名前。
@@ -7451,6 +7508,8 @@ const SYNC_KEEP_AWAKE_TAG = "同期の一時停止";
     firstLagMeasured … 【v242】その待ちが測った値か(false = 予備の値。🐛パネル用)
     checks     … 【v242】確かめた結果の控え(🐛パネル用の文字)
     timerIds   … 予約した setTimeout の番号(取り消す時に使う)
+    chase      … 【v322】速さで寄せている係(js/connect.js の startDeckChase が返すもの)。null = 寄せていない。
+                 止める時は clearSyncResumeTimers が一緒に止めます(速さも本来の値へ戻る)
 
 ⚠️ isSyncWarmingUp() は、これが null でない間 true を返します
    (止めている間・合わせ直している間は、ノリノリアシストを鳴らさない)。
@@ -7529,6 +7588,11 @@ function setSyncResumeVolume(deck,volume){
 
 /**
  * 再開の約束で予約した setTimeout を、すべて取り消します(v241)。
+ *
+ * 【v322】速さで寄せている最中(chaseSyncResume)なら、それも止めて本来の速さへ戻します。
+ * 呼ぶ所(また止めた時の handleSyncPause・取りやめる cancelSyncResume・音量を上げる raiseSyncResume)は
+ * どれも「もう寄せる必要が無い」場面なので、ここで一緒に止めれば止め忘れがありません。
+ * stop(null) は🐛パネルに何も出さない止め方です(結果を出す止め方は chaseSyncResume の中)。
  */
 function clearSyncResumeTimers(){
 
@@ -7537,6 +7601,14 @@ function clearSyncResumeTimers(){
     syncResume.timerIds.forEach(function(id){ clearTimeout(id); });
 
     syncResume.timerIds = [];
+
+    if(syncResume.chase){
+
+        syncResume.chase.stop(null);
+
+        syncResume.chase = null;
+
+    }
 
 }
 
@@ -7672,7 +7744,8 @@ function handleSyncPause(){
         firstLagMs:null,
         firstLagMeasured:false,
         checks:[],
-        timerIds:[]
+        timerIds:[],
+        chase:null
     };
 
     /*
@@ -7963,9 +8036,13 @@ function syncResumeFire(resume){
  *                   (syncProbeSeekLag と同じ考え方)
  *
  *     ・ずれが ±SYNC_RESUME_VERIFY_OK_MS 以内 → 音量を上げる(raiseSyncResume)
- *     ・外れていて、まだやり直せる → 本当の待ちで次の格子の拍へもう一度
- *       (scheduleSyncResumeFire)
- *     ・外れていて、もうやり直せない → そのまま音量を上げる(無音のままにしない)
+ *     ・【v322】ずれが SYNC_RESUME_RESEEK_MS を超えていて、まだやり直せる
+ *       → 本当の待ちで次の格子の拍へもう一度(scheduleSyncResumeFire)
+ *     ・【v322】それ以外(外れていた・もう頭出しはやり直せない)
+ *       → 音量0のまま、速さを少し変えて寄せる(chaseSyncResume)
+ *     (v242〜v321 は、外れていれば大きさに関係なく頭出しをやり直し、2回目も外れていたら
+ *      そのまま音量を上げていました。v315 の後は頭出しの着く所が毎回ばらつくので、
+ *      やり直しても揃わなかった。冒頭の【v322 なぜ⑤を足したのか】)
  *
  * 本当の待ちは、このスマホの頭出しの待ち(syncSeekLagMs)として、次の頭出しに使います。
  *
@@ -8009,18 +8086,20 @@ function verifySyncResume(resume,issuedAtMs,seekToSec,lateMs){
 
         }
 
-        if(resume.seekCount >= SYNC_RESUME_SEEK_MAX){
+        /*
+        【v322】大きく外れていて、まだやり直せる時だけ、本当の待ちで次の格子の拍へもう一度頭出しします
+        (音量0のまま。XPERIA の頭出しの待ちの大外れのような時。SYNC_RESUME_RESEEK_MS のコメント)。
+        */
+        if(Math.abs(errMs) > SYNC_RESUME_RESEEK_MS && resume.seekCount < SYNC_RESUME_SEEK_MAX){
 
-            resume.checks.push("やり直しの上限なので、このまま音を出します");
-
-            raiseSyncResume(resume,errMs);
+            scheduleSyncResumeFire(resume);
 
             return;
 
         }
 
-        // 外れていたので、本当の待ちで次の格子の拍へもう一度(音量0のまま)
-        scheduleSyncResumeFire(resume);
+        // 【v322】それ以外は、頭出しせずに速さで寄せてから音を出します(冒頭の【流れ】⑤)
+        chaseSyncResume(resume,errMs);
 
     };
 
@@ -8077,7 +8156,175 @@ function verifySyncResume(resume,issuedAtMs,seekToSec,lateMs){
 }
 
 /**
- * ⑤ 音量を上げて、合わせ直しを終えます(v241。v242 から、確かめた後に呼ばれる)。
+ * ⑤ 音量0のまま、速さを少し変えて、みんなの拍の位置へ寄せます(v322)。
+ *
+ * v315 の後は、頭出しをやり直しても着く所が毎回ばらつくので(冒頭の【v322 なぜ⑤を足したのか】)、
+ * 曲を止めずに速さだけ変えて寄せます。接続の助走・同期スタートの「続きから」と同じ係
+ * (js/connect.js の startDeckChase)を、細かく・速く寄せる値で使います(SYNC_RESUME_CHASE_* のコメント)。
+ *
+ *     居るべき位置 = 合わせる拍 +(今 − 合わせる瞬間)× 本来の速さ
+ *                    (verifySyncResume・measureSyncAlignment と同じ物差し)
+ *
+ *     ・ずれが ±SYNC_RESUME_CHASE_OK_MS 以内に SYNC_RESUME_CHASE_OK_COUNT 回続けて入った
+ *       → 本来の速さに戻して、音量を上げる(raiseSyncResume)
+ *     ・SYNC_RESUME_CHASE_MAX_MS たっても入らない → 本来の速さに戻して、そのまま音量を上げる
+ *     ・繋ぐ位置まで SYNC_RESUME_CHASE_ROOM_SEC 秒ない → 寄せずに、そのまま音量を上げる
+ *     ・寄せている間に曲が替わった(次の曲へ繋がった など)→ 約束を取りやめて音量を戻す
+ *       (主役のデッキが替わると、ここでは音量を上げる相手がいなくなり、音量0のまま残るため)
+ *     ・寄せている間にまた止められた → 何もしない('pause' の側の handleSyncPause が、
+ *       clearSyncResumeTimers で寄せる係も止めて、新しい約束を作る)
+ *
+ * 寄せている間は全体の音量つまみが0なので、速さが変わっても聞こえません。速さを戻してから
+ * 音量を上げるまでには、伸び縮みの部品の遅れ(0.15秒)を待つので(raiseSyncResume)、寄せている間の
+ * 音が部品の中に残っていても聞こえません。
+ *
+ * ⚠️ 速さは deck.playbackRate を直接変えます(startDeckChase の作り。伸び縮みの部品には知らせない)。
+ *    音の高さもそのぶん変わりますが、音量0の間だけなので構いません。音を出す前に必ず本来の速さへ
+ *    戻すこと(下の finish の chase.stop。戻すのは「自分が変えた値のままの時」だけ = startDeckChase の
+ *    【本来の速さに戻すのは…】)。
+ *
+ * @param {Object} resume        - この約束(syncResume)
+ * @param {number} verifiedErrMs - ④で確かめたずれ(ms。測れずに終わった時の🐛パネル用)
+ */
+function chaseSyncResume(resume,verifiedErrMs){
+
+    const deck = resume.deck;
+
+    const rate = getSyncDeckBaseRate(deck);
+
+    /*
+    繋ぐ位置まで何秒あるか(実秒)。今「居るべき位置」から数えます。
+    (v277)繋ぐ位置は getConnectAtSec で(×½・×¼ は endTS より手前)
+    */
+    const expectedNowSec = resume.targetSec + (performance.now() - resume.wPerfMs) / 1000 * rate;
+
+    const roomSec = (getConnectAtSec(resume.track) - expectedNowSec) / rate;
+
+    // 「!(a >= b)」は、roomSec が計算できなかった(NaN)時も「足りない」側に入れるための書き方です
+    if(!(roomSec >= SYNC_RESUME_CHASE_ROOM_SEC)){
+
+        resume.checks.push("繋ぐ位置まで " + (isFinite(roomSec) ? roomSec.toFixed(1) : "?") + "秒しかないので、寄せずに音を出します");
+
+        raiseSyncResume(resume,verifiedErrMs);
+
+        return;
+
+    }
+
+    const startedAtMs = performance.now();
+
+    // ずれが続けて「揃った」に入った回数と、最後に見た測定の回数(同じ測定を2回数えないため)
+    let okCount = 0;
+    let seenSamples = 0;
+
+    const chase = startDeckChase({
+
+        deck  : deck,
+        label : "同期モード : 再開の追いかけ補正",
+        endSec: 0,
+
+        tickMs    : SYNC_RESUME_CHASE_TICK_MS,
+        tauSec    : SYNC_RESUME_CHASE_TAU_SEC,
+        maxRateDev: SYNC_RESUME_CHASE_MAX_DEV,
+
+        /*
+        終わりは下の watch が決めるので(揃った・時間切れ)、係の側の「揃えたい瞬間が近づいたら終える」
+        「残りが長い時だけ位置を置き直す」は使いません。Infinity(どんな数より大きい数)を返すと、
+        どちらも起きません(「残り > endSec」はいつも true・置き直しの条件「残りの時間の8割で
+        取り返せない」はいつも false)。
+        */
+        getRemainSec: function(){ return Infinity; },
+
+        getExpectedSec: function(baseRate){
+
+            return resume.targetSec + (performance.now() - resume.wPerfMs) / 1000 * baseRate;
+
+        },
+
+        isAlive: function(){
+
+            /*
+            取りやめた・また止めた(新しい約束になった)・音を出し終えた・曲が替わった時は、もう寄せません。
+            止まっている時(deck.paused)も、ここで終えて本来の速さに戻します(ふつうは 'pause' の側の
+            handleSyncPause が先に止めますが、同期モードを終えた直後など、約束を作らない一時停止の時の保険)。
+            */
+            return syncResume === resume && resume.phase === "aligning" && deck === audioPlayer && !deck.paused;
+
+        }
+
+    });
+
+    resume.chase = chase;
+
+    // 本来の速さに戻して(chase.stop が戻す。理由を渡すと🐛パネルに結果の1行)、音量を上げます
+    const finish = function(why){
+
+        chase.stop(why);
+
+        resume.chase = null;
+
+        const measured = (chase.samples > 0);
+
+        resume.checks.push(
+            "速さで寄せた : " + why + "(" + (performance.now() - startedAtMs).toFixed(0) + "ms" +
+            (measured ? "・ずれ " + formatSyncSignedMs(chase.firstErrMs) + " → " + formatSyncSignedMs(chase.lastErrMs) : "・測れず") +
+            ")"
+        );
+
+        raiseSyncResume(resume,measured ? chase.lastErrMs : verifiedErrMs);
+
+    };
+
+    const watch = function(){
+
+        // 取りやめた・また止めた時は、何もしません(止めた時は 'pause' の側が引き継ぐ)
+        if(syncResume !== resume || deck.paused){ return; }
+
+        // 寄せている間に曲が替わった(上の説明)。音量0のまま残さないよう、約束を取りやめて音量を戻します
+        if(deck !== audioPlayer || getDeckTrack(deck) !== resume.track){
+
+            cancelSyncResume("寄せている間に曲が替わった");
+
+            return;
+
+        }
+
+        // 新しく測れた時だけ、「揃った」に入ったかを数えます
+        if(chase.samples !== seenSamples){
+
+            seenSamples = chase.samples;
+
+            okCount = (Math.abs(chase.lastErrMs) <= SYNC_RESUME_CHASE_OK_MS) ? okCount + 1 : 0;
+
+        }
+
+        if(okCount >= SYNC_RESUME_CHASE_OK_COUNT){
+
+            finish("揃った");
+
+            return;
+
+        }
+
+        if(performance.now() - startedAtMs >= SYNC_RESUME_CHASE_MAX_MS){
+
+            finish("時間切れ");
+
+            return;
+
+        }
+
+        resume.timerIds.push(setTimeout(watch,SYNC_RESUME_POLL_MS));
+
+    };
+
+    watch();
+
+}
+
+/**
+ * ⑥ 音量を上げて、合わせ直しを終えます(v241。v242 から、確かめた後に呼ばれる。
+ *    v322 から、速さで寄せた後〔chaseSyncResume〕にも呼ばれる)。
  *
  * @param {Object}      resume - この約束(syncResume)
  * @param {number|null} errMs  - 確かめたずれ(ms)。確かめられなかった時は null
