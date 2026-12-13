@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v320)
+        ノリRun (v321)
         メインメニュー
 
     </title>
@@ -11032,15 +11032,25 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
         </section>
 
-        <!-- ② Bluetooth遅延(v222) -->
+        <!--
+            ② イヤホン・スピーカーの遅れを測る(v222。v321 で見出しと説明を変えた)。
+
+            (v321)v320 までの見出しは「② Bluetooth遅延」でした。v315 で音の出口のゆとりを大きめにしてから、
+            スピーカーでも約0.3秒の遅れが出ます(スマホの中で音を用意して出すまでの時間。竹弘の実測
+            S20 286ms・S26 330ms・XPERIA 344ms)。有線イヤホンもスピーカーとほぼ同じで、Bluetooth はさらに長い。
+            「Bluetooth」と書くと、スピーカーで走る人が「自分には関係ない」と読んでしまうので、
+            何で聴いても測る段だと分かる言葉にしました(見出しは竹弘が決めた 2026-12-13)。
+            ⚠️ js/sync.js の中の「② Bluetooth遅延」という節の名前・コメントは、経緯の名前としてそのまま残しています。
+        -->
         <section class="sync-step" id="sync-step-latency" style="display:none;">
 
-            <p class="connect-heading">② Bluetooth遅延</p>
+            <p class="connect-heading">② イヤホン・スピーカーの遅れを測る</p>
 
             <p class="connect-note">
-                イヤホンから音が届くまでの遅れを測って、<br>
-                みんなの耳に同じ瞬間に届くようにします。<br>
-                測った値は、次からもそのまま使えます。
+                このスマホの音が、耳に届くまでの遅れを測ります。<br>
+                走る時と同じもの(スピーカー・有線イヤホン・<br>
+                Bluetooth イヤホン)で測ってください。<br>
+                イヤホンを替えた時は、測り直してください。
             </p>
 
             <div class="sync-step-body">
@@ -11089,7 +11099,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
                     ⚠️ 1〜4個目のランプ(.sync-dot-warmup)は「ならし」なので、
                        灯っても色を付けず、控えめな白にしています。
                 -->
-                <button type="button" id="sync-latency-pad" class="sync-deck" data-phase="idle" aria-label="タップしてBluetooth遅延を測る">
+                <button type="button" id="sync-latency-pad" class="sync-deck" data-phase="idle" aria-label="タップして音の遅れを測る">
                     <span class="sync-deck-stage">
 
                         <!-- 左上のモニタ(js/sync.js が文字を書き換えます) -->
@@ -11498,9 +11508,19 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
                     <span class="sync-clock-time" id="sync-clock-time">--:--:--</span>
                 </div>
 
+                <!--
+                    (v321)2行目を書き直しました。竹弘の実機(2026-12-12)で、XPERIA の時計が S20 より約1.1秒遅れていて、
+                    同じ時刻のボタンを押しても XPERIA だけ2〜3拍(約1秒)遅れて走り出し、走行タイマーもその分ずれていました
+                    (拍は合っていた)。時刻ボタンは、自分のスマホの時計で「その時刻にいちばん近い拍」を選ぶためです
+                    (js/sync.js の scheduleSyncStart)。
+                    ⚠️ 「スマホの時計を自動設定に」とは書きません。Android は自動設定でも、ネットの時刻とのずれが
+                       2秒くらいより小さい時は時計を直さないためです(Android の公式の説明「Time source priority」)。
+                       XPERIA は自動設定のまま 0.147秒(9/23)・1.8秒(10/04)・1.1秒(12/12)ずれていました。
+                -->
                 <p class="connect-note sync-clock-note">
                     時計はスマホごとに数秒ずれることがあります。<br>
-                    曲の始まりがずれても、拍は揃います。
+                    そのぶん、走り出しと走行タイマーもずれますが、<br>
+                    拍は揃います。
                 </p>
 
                 <div class="sync-time-list">
