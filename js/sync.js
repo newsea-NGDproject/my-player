@@ -708,10 +708,23 @@ const SYNC_CHASE_MIN_SEC = 2;
                                   頭出しと確かめ(約0.2秒)+ 遅くして寄せる(最大 SYNC_RESUME_CHASE_MAX_MS = 1.5秒)
                                   + 開始の SYNC_CHASE_END_SEC(0.5秒)前に終える分、で約2秒
     SYNC_WARMUP_HOLD_MS         … 揃った後、開始の0.5秒前まで、ずれを見張る間隔(ms)
-    SYNC_WARMUP_HOLD_TOL_MS     … 揃ったとみなす幅(±ms)。見張っていて、これを超えるずれが2回続いたら、
+    SYNC_WARMUP_HOLD_TOL_MS     … 揃ったとみなす幅(±ms)。見張っていて、**揃った時からの動き**がこれを超えて2回続いたら、
                                   進みすぎならもう一度遅くして寄せ、遅れなら頭出しし直す。
                                   時間が足りなくなった時も、この幅の中なら「揃った」として開始の瞬間に音を出す
                                   (幅の外なら、開始の瞬間は音量0のまま、揃えてから音を出す = 頭からと同じ)
+    SYNC_WARMUP_HOLD_BASE_COUNT … (v326)揃った直後に、見張りの物差しで何回測って起点にするか。
+                                  起点も、その後の値も、直近のこの回数の「真ん中の値」で比べる(1回だけの外れ値で動かないため)
+
+【v326 見張りは「揃った時からの動き」で見る】
+寄せる係(js/connect.js の startDeckChase)と見張り(getSyncWarmupErrMs)は、式は同じでも、測る時が違います。
+寄せる係は「曲の位置が進んだ瞬間」だけ測り、見張りは 0.1秒ごとに測ります。曲の位置(currentTime)は少しずつ
+まとめて進むので、いつ読むかで値が変わり、見張りの方がいつも少し「遅れ」に出ます。
+v325 の実機(2026-12-13 の2回目)で、揃った直後の見張りの値は GALAXY で −14〜−20ms・XPERIA で −21〜−26ms でした
+(毎回ほぼ同じ)。v325 は見張りの値をそのまま ±10ms で見ていたので、6回のスタートが全部「遅れ」と判断され、
+頭出しのやり直しを3回くり返した末に「揃わなかった」になり、音が開始の瞬間から 0.5〜1.5秒遅れて出ていました。
+→ v326 は、揃った直後に見張りの物差しで3回測った値を起点にし、そこからの**動き**だけを見ます(holdSyncWarmup)。
+   物差しのくせは引き算で消え、本当にずれた時だけ動きます。
+   (再開の「確かめたずれ → 再開位置の実測」の差も同じくせ。再開には見張りが無いので、何も変えていません)
 
 ⚠️ 頭出しの「何ms 先を狙うか」・確かめ方・遅くして寄せる速さは、再開と同じ定数
    (SYNC_RESUME_AIM_AHEAD_MS・SYNC_RESUME_VERIFY_*・SYNC_RESUME_CHASE_*)を使います。
@@ -721,6 +734,7 @@ const SYNC_WARMUP_SEEK_MAX = 3;
 const SYNC_WARMUP_RESEEK_ROOM_SEC = 2;
 const SYNC_WARMUP_HOLD_MS = 100;
 const SYNC_WARMUP_HOLD_TOL_MS = 10;
+const SYNC_WARMUP_HOLD_BASE_COUNT = 3;
 
 /*
 「頭出しで揃える」やり方で使う、試し頭出しの決めごと(v230)。
@@ -6421,6 +6435,27 @@ function getSyncWarmupErrMs(countdown,deck,rate){
 }
 
 /**
+ * 【v326】数の並びの「真ん中の値」を返します(holdSyncWarmup の起点と動きに使う)。
+ *
+ * 平均ではなく真ん中の値にするのは、1回だけ大きく外れた値(読み込みの一瞬のつまずきなど)に
+ * 引っぱられないためです。数が偶数の時は、真ん中の2つの平均です。
+ *
+ * ⚠️ 元の並びは変えません(.slice() で写してから並べ替える。sort は元の配列を並べ替えてしまうため)。
+ *
+ * @param  {number[]} values - 1つ以上の数
+ * @return {number}
+ */
+function pickSyncWarmupMiddle(values){
+
+    const sorted = values.slice().sort(function(a,b){ return a - b; });
+
+    const mid = Math.floor(sorted.length / 2);
+
+    return (sorted.length % 2 === 1) ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+
+}
+
+/**
  * 【v325】setTimeout を予約して、受付番号を syncStartTimerIds に入れます(上の ⚠️)。
  *
  * @param {Function} fn - 起こす係
@@ -6463,6 +6498,9 @@ function alignSyncWarmup(countdown,deck){
         seekCount  : 0,
         checks     : [],
         lastErrMs  : null,
+        // (v326)見張りの起点(見張りの物差しの値)と、揃った時からの動き。🐛パネルの1行に出すためだけの控え
+        holdBaseMs : null,
+        lastDriftMs: null,
         startedAtMs: performance.now(),
         reported   : false
     };
@@ -6843,10 +6881,21 @@ function chaseSyncWarmup(countdown){
  * 【v325】⑤ 揃った後、開始の SYNC_CHASE_END_SEC(0.5秒)前まで、ずれを見張ります。
  *
  * 本来の速さで鳴っているので、ふつうはずれません。SYNC_WARMUP_HOLD_MS(0.1秒)ごとに測り、
- * ±SYNC_WARMUP_HOLD_TOL_MS(10ms)を超えるずれが2回続いた時だけ動きます。
+ * **揃った時からの動き**が ±SYNC_WARMUP_HOLD_TOL_MS(10ms)を超えて2回続いた時だけ動きます。
  *
  *     進みすぎ … もう一度④(遅くして寄せる)
  *     遅れ     … 頭出しし直せれば②へ。できなければ「揃わなかった」(failSyncWarmup)
+ *
+ * 【v326 揃った時からの動き】(定数の所の【v326 見張りは「揃った時からの動き」で見る】)
+ *
+ *     ① 揃った直後に、見張りの物差しで SYNC_WARMUP_HOLD_BASE_COUNT(3)回測り、その真ん中の値を起点にする
+ *        (例:GALAXY なら −15ms くらい。寄せる係は同じ時に「+3ms で揃った」と言っている)
+ *     ② その後も3回たまるごとに、直近3回の真ん中の値 − 起点 = 揃った時からの動き
+ *     ③ 動きが ±10ms を超えて2回続いたら動く
+ *
+ *     align.lastErrMs には「寄せる係が揃ったと言った値 + 動き」を入れます(寄せる係の物差しにそろえる)。
+ *     時間切れ・決着(settleSyncWarmup)と🐛パネルの1行は、この値を ±10ms で見るためです。
+ *     起点を決める前(揃って0.3秒の間)は、寄せる係の値のままです。
  *
  * 開始の0.5秒前になったら、🐛パネルに結果を1行出して終えます(reportSyncWarmup)。
  * その後は開始の瞬間まで、曲の速さにも位置にも触りません(SYNC_CHASE_END_SEC のコメント)。
@@ -6859,6 +6908,14 @@ function holdSyncWarmup(countdown){
     const deck = align.deck;
 
     align.state = "aligned";
+
+    // 寄せる係が「揃った」と言った時のずれ(寄せる係の物差し)。動きを足して align.lastErrMs にします
+    const alignedErrMs = (align.lastErrMs === null) ? 0 : align.lastErrMs;
+
+    // 起点を決めるための値・起点・直近の値(どれも見張りの物差し)
+    const baseSamples = [];
+    let baseMs = null;
+    const recentSamples = [];
 
     let aheadCount = 0;
     let behindCount = 0;
@@ -6879,16 +6936,53 @@ function holdSyncWarmup(countdown){
         // 位置を移している最中は読めないので、次の回へ回します
         if(!deck.seeking){
 
-            const errMs = getSyncWarmupErrMs(countdown,deck,getSyncDeckBaseRate(deck));
+            const rawMs = getSyncWarmupErrMs(countdown,deck,getSyncDeckBaseRate(deck));
 
-            align.lastErrMs = errMs;
+            // ① 起点がまだ無い間は、起点のための値をためるだけです
+            if(baseMs === null){
 
-            aheadCount = (errMs > SYNC_WARMUP_HOLD_TOL_MS) ? aheadCount + 1 : 0;
-            behindCount = (errMs < -SYNC_WARMUP_HOLD_TOL_MS) ? behindCount + 1 : 0;
+                baseSamples.push(rawMs);
+
+                if(baseSamples.length >= SYNC_WARMUP_HOLD_BASE_COUNT){
+
+                    baseMs = pickSyncWarmupMiddle(baseSamples);
+
+                    align.holdBaseMs = baseMs;
+
+                }
+
+                pushSyncWarmupTimer(tick,SYNC_WARMUP_HOLD_MS);
+
+                return;
+
+            }
+
+            // ② 直近の値を3つまで持ち、3つそろったら真ん中の値で動きを見ます
+            recentSamples.push(rawMs);
+
+            if(recentSamples.length > SYNC_WARMUP_HOLD_BASE_COUNT){ recentSamples.shift(); }
+
+            if(recentSamples.length < SYNC_WARMUP_HOLD_BASE_COUNT){
+
+                pushSyncWarmupTimer(tick,SYNC_WARMUP_HOLD_MS);
+
+                return;
+
+            }
+
+            const driftMs = pickSyncWarmupMiddle(recentSamples) - baseMs;
+
+            align.lastDriftMs = driftMs;
+
+            align.lastErrMs = alignedErrMs + driftMs;
+
+            // ③ 揃った時からの動きが、続けて幅を超えたか
+            aheadCount = (driftMs > SYNC_WARMUP_HOLD_TOL_MS) ? aheadCount + 1 : 0;
+            behindCount = (driftMs < -SYNC_WARMUP_HOLD_TOL_MS) ? behindCount + 1 : 0;
 
             if(aheadCount >= 2){
 
-                align.checks.push("見張り : 進みすぎ " + formatSyncSignedMs(errMs) + " → もう一度寄せる");
+                align.checks.push("見張り : 揃った後に進んだ " + formatSyncSignedMs(driftMs) + "(起点 " + formatSyncSignedMs(baseMs) + ")→ もう一度寄せる");
 
                 chaseSyncWarmup(countdown);
 
@@ -6898,7 +6992,7 @@ function holdSyncWarmup(countdown){
 
             if(behindCount >= 2){
 
-                align.checks.push("見張り : 遅れ " + formatSyncSignedMs(errMs));
+                align.checks.push("見張り : 揃った後に遅れた " + formatSyncSignedMs(driftMs) + "(起点 " + formatSyncSignedMs(baseMs) + ")");
 
                 if(canSyncWarmupReseek(countdown)){ fireSyncWarmupSeek(countdown); }
                 else{ failSyncWarmup(countdown,"揃った後に遅れて、もう頭出しし直せない"); }
@@ -6993,10 +7087,13 @@ function reportSyncWarmup(countdown){
     align.reported = true;
 
     // 【開発用調査ログ】(v325)先に鳴らす間に揃えた様子を実機で確かめるため
+    // (v326)見張りの起点と、揃った時からの動きも出します(見張りがまだ動きを測れていない時は出さない)
     console.log(
         "同期モード ③ 先に鳴らす間に揃えました : 頭出し " + align.seekCount + "回 : " + align.checks.join(" → "),
         "/ 開始の " + SYNC_CHASE_END_SEC + "秒前のずれ " + (align.lastErrMs === null ? "測れず" : formatSyncSignedMs(align.lastErrMs)),
-        "(±" + SYNC_WARMUP_HOLD_TOL_MS + "ms 以内)→ 開始の瞬間は音量を上げるだけ"
+        "(±" + SYNC_WARMUP_HOLD_TOL_MS + "ms 以内" +
+        (align.lastDriftMs === null ? "" : "・揃った後の動き " + formatSyncSignedMs(align.lastDriftMs) + "・見張りの起点 " + formatSyncSignedMs(align.holdBaseMs)) +
+        ")→ 開始の瞬間は音量を上げるだけ"
     );
 
 }
