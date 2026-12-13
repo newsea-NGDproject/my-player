@@ -2104,6 +2104,12 @@ async function startPreRoll(nextTrackId,remainSec){
  *   (v322)「0.2秒」「CHASE_TAU_SEC」「±10%」は、opts で渡せば変えられます(下の opts.tickMs ほか)。
  *   渡すのは、同期モードの一時停止からの再開(js/sync.js の chaseSyncResume)だけです。
  *
+ *   (v324)opts.slowOnly を true で渡すと、5. で「遅くする」だけを使い、速くはしません
+ *   (遅れている時は本来の速さのまま)。渡すのは同期モードの一時停止からの再開だけです。
+ *   ⚠️ XPERIA では、速くしても曲の位置の読みにすぐ表れず、後からまとめて効いて先へ行き過ぎます
+ *      (遅くするのはすぐ効く。くわしくは js/sync.js の冒頭の【v324 XPERIA は速くすると後から効く】)。
+ *      接続の助走・同期スタートの「続きから」は、寄せる時間が長い(数秒〜十数秒)ので、今は渡していません。
+ *
  * ------------------------------------------------------------
  * 【⚠️ 本来の速さに戻すのは「自分が変えた値のままの時」だけ】
  *
@@ -2126,6 +2132,7 @@ async function startPreRoll(nextTrackId,remainSec){
  * @param  {number}           [opts.tickMs]       - (v322)何msごとに測り直すか。省くと CHASE_TICK_MS
  * @param  {number}           [opts.tauSec]       - (v322)ずれを縮める速さ(秒)。省くと CHASE_TAU_SEC
  * @param  {number}           [opts.maxRateDev]   - (v322)速さを変える上限(0.15 = ±15%)。省くと CHASE_MAX_RATE_DEV
+ * @param  {boolean}          [opts.slowOnly]     - (v324)true なら遅くするだけ(速くしない)。省くと false(今までどおり両方)
  * @return {Object} 補正の係。stop(理由) で止める(理由を渡すと結果を🐛パネルへ)
  */
 function startDeckChase(opts){
@@ -2142,6 +2149,12 @@ function startDeckChase(opts){
     const tickMs = (opts.tickMs > 0) ? opts.tickMs : CHASE_TICK_MS;
     const tauSec = (opts.tauSec > 0) ? opts.tauSec : CHASE_TAU_SEC;
     const maxRateDev = (opts.maxRateDev > 0) ? opts.maxRateDev : CHASE_MAX_RATE_DEV;
+
+    /*
+    (v324)遅くするだけか。「=== true」なので、渡されなかった(undefined)時は false = 今までどおりです
+    (接続の助走・同期スタートの「続きから」は渡さないので、v323 までと1つも変わりません)。
+    */
+    const slowOnly = (opts.slowOnly === true);
 
     const chase = {
         stopped   : false,
@@ -2386,6 +2399,12 @@ function startDeckChase(opts){
             dev = -errSec / tauSec;
 
             dev = Math.max(-maxRateDev,Math.min(maxRateDev,dev));
+
+            /*
+            (v324)遅くするだけの時は、速くする向き(dev がプラス = 遅れている)を使わず、本来の速さのままにします
+            (上の説明の opts.slowOnly)。遅れている時にどうするかは、呼んだ側(js/sync.js の chaseSyncResume)が決めます。
+            */
+            if(slowOnly && dev > 0){ dev = 0; }
 
         }
 

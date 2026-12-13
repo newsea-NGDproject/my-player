@@ -7284,16 +7284,23 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
     ② ⓪の拍を、みんなの拍の格子に乗せる瞬間を選ぶ
        (今から間に合う、いちばん近い格子の拍)
     ③ その瞬間より「頭出しの待ち」ぶん前に、その拍へ頭出しする
+         【v324】拍ちょうどではなく、SYNC_RESUME_AIM_AHEAD_MS(40ms)先を狙って頭出しする
+         (進みすぎの側に着けて、⑤で「遅くするだけ」で拍まで寄せるため。下の【v324 XPERIA は速くすると後から効く】)
     ④【v242】曲が動き出したら、音量0のまま位置を測って「揃ったか」を確かめる
          ・【v322】大きく外れていた(SYNC_RESUME_RESEEK_MS = 120ms 超)→ その場で測った
            頭出しの待ちで、次の格子の拍へもう一度頭出し(頭出しは最大 SYNC_RESUME_SEEK_MAX 回)
+           【v324】120ms 超は「進みすぎ」の側だけ。40ms 先を狙っても遅れ側(−6ms より後ろ)に着いていたら、
+           遅くするだけでは寄せられないので、やはり頭出しし直す
          ・【v322】それ以外 → ⑤へ
            (【v323】±12ms 以内でも⑤へ。v242〜v322 は ±12ms 以内ならすぐ音量を上げていたが、
             v322 の実機で、すぐ上げた3回のうち2回が、その端末のふだんより +28ms・+53ms 先にいた。
             頭出しの直後の測り方では、まだ位置の読みが落ち着いていない時がある。⑤で 0.1秒おきに
             2回続けて揃っているのを確かめてから上げる。そのぶん約0.3秒延びる)
     ⑤【v322】音量0のまま、速さを少し変えて寄せる(追いかけ補正。chaseSyncResume)
+         【v324】遅くするだけ(速くはしない。js/connect.js の startDeckChase の opts.slowOnly)
          ・ずれが SYNC_RESUME_CHASE_OK_MS(±6ms)以内に2回続けて入ったら、本来の速さに戻して音量を上げる
+         ・【v324】遅れ側(−6ms より後ろ)に2回続けて入ったら、もう遅くしても寄らないので、そのまま音量を上げる
+           (数ms 遅れて聞こえ始める。速くして寄せると XPERIA で先へ行き過ぎるため)
          ・SYNC_RESUME_CHASE_MAX_MS(1.5秒)たっても入らなければ、そのまま音量を上げる(無音のままにしない)
     ⑥ 本来の速さのまま、伸び縮みの部品の遅れ(0.15秒)を待って、30msで音量を上げる(raiseSyncResume)
     → 同期スタートの「頭出しで揃える」(syncFire)を短くしたものに、接続の助走と同じ
@@ -7325,6 +7332,35 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
      v322 の実機(2026-12-13 S20・S26・XPERIA)は、寄せた再開が 0.93〜1.49秒(時間切れの1回だけ 1.89秒)。
      【v323】ずれが最初から ±12ms 以内の時も⑤を通るようにしたので(上の④)、その時は v322 の 0.27〜0.43秒が
      0.6〜0.8秒ほどになる見込みです(⑤が2回測るまで約0.3秒。sandbox/test-sync-resume-v323.html)。
+     v323 の実機(2026-12-13)は、GALAXY 0.68〜1.38秒・XPERIA 0.79〜1.65秒(時間切れの2回は 2.1秒)。
+     【v324】40ms 先に着けてから遅くして寄せるので、⑤が平均で 0.3〜0.4秒ほど長くなる見込みです
+     (下の【v324 …】)。試験(sandbox/test-sync-resume-v324.html の K-2。頭出しの着く所を v323 の実機の
+     −40〜+66ms でばらつかせた)では、③の頭出しから音を出すまで 0.43〜1.33秒(平均 約0.94秒)。
+     だから🐛の「▶ から音が出るまで」は、ふつう 1.0〜1.8秒ほどになる見込みです(v323 の GALAXY は 0.68〜1.38秒)。
+
+  【v324 XPERIA は速くすると後から効く】
+  v323 の実機(2026-12-13)で、XPERIA だけが再開のたびに、ほかの2台より約70ms 早く鳴ることがありました
+  (竹弘「XPERIAで一時停止、再開でズレが発生しました」)。🐛 を並べると、寄せ方の向きではっきり分かれていました。
+
+      XPERIA で速くして寄せた(+5.4%・+7.2%)… 寄せている1.5秒の間、ずれが −10ms のまま縮まず時間切れ。
+                                             音を出した後の実測は +58・+57ms(速くした分 ≒ 1.5秒 × 4〜5% が、後からまとめて効いた)
+      XPERIA で速くして寄せた(+6.6%)       … 揃うまで1.4秒かかり、音を出した後に −20 → +12ms と動いた
+      XPERIA で遅くして寄せた(−13.6%・−7.6%)… 0.5〜0.6秒で揃い、実測 −14・−17ms(ふだんどおり)
+      GALAXY(S20・S26)                     … 速くしても遅くしても、すぐ効く(23回とも揃った)
+
+  v322 のログも同じ形でした(XPERIA の速くした2回〔再開の時間切れ・「続きから」のスタート〕は後から先へ行き過ぎ、
+  遅くした2回は合った)。合わせて、XPERIA で速くした5回は全部ずれ、遅くした4回は全部合っています。
+  Chrome の中の理由は分かりません(速さを上げた分が、曲の位置の読みに1秒以上遅れて表れる)。
+
+  そこで v324 から、再開では速くして寄せるのをやめ、遅くするだけで寄せます。そのために③で 40ms 先を狙って
+  頭出しし、進みすぎの側に着けます(竹弘 OK 2026-12-13「１.2.ALLOK」)。頭出しの着く所のばらつきは −40〜+66ms
+  (v322・v323 の実機)なので、40ms 先を狙えば、ほぼ必ず進みすぎの側(0〜+106ms)に着きます。
+  遅れ側に着いた時は④で頭出しし直し、それでも遅れ側なら、速くせずにそのまま音を出します(その分だけ遅れて
+  聞こえ始める。2回とも 46ms 以上遅れて着いた時だけなので、v322・v323 の実機の着き方では起きない見込み)。
+
+  ⚠️ 同期スタートの「続きから」(先に鳴らす間の追いかけ補正)も、XPERIA で同じ形になります(v322 で +26ms)。
+     今回は再開だけを直し、「続きから」は「みんなの拍の物差し」の時に一緒に見ます。
+     接続の助走は、寄せる時間が十数秒あるので、後から効いても最後には揃っています(v323 の XPERIA:★接続 3ms)。
 
   【v323 繋ぐ位置の近くで止めた時・曲が最後まで鳴り終わった時】
   v322 の実機(2026-12-13)で、XPERIA が繋ぐ位置の 0.2秒前(助走の途中)で止まりました。v241〜v322 は
@@ -7486,6 +7522,9 @@ const SYNC_RESUME_VERIFY_WAIT_MAX_MS = 800;
                                  v321 の実機の頭出しのばらつきは −23〜+66ms。XPERIA は頭出しの待ちそのものが
                                  長くばらつき、−183ms 外れたことがある(v246)。そういう大外れは、測った待ちで
                                  頭出しし直した方が早い(v242 のやり直しは、この時のためにそのまま残す)
+                                 【v324】進みすぎの側だけで使う(遅くするだけで 1.5秒以内に寄せられるのは、約 +120ms まで)。
+                                 遅れ側は −SYNC_RESUME_CHASE_OK_MS より後ろなら、大きさに関係なく頭出しし直す
+                                 (遅くするだけでは寄せられないため。冒頭の【流れ】④)
     SYNC_RESUME_CHASE_TICK_MS  … 何msごとに測って速さを変えるか(接続の助走は 200ms。音を出すまでを
                                  短くしたいので細かく)
     SYNC_RESUME_CHASE_TAU_SEC  … ずれを縮める速さ(秒)。0.3秒なら、ずれが30msの時に10%速く(遅く)する
@@ -7512,6 +7551,19 @@ const SYNC_RESUME_CHASE_OK_MS = 6;
 const SYNC_RESUME_CHASE_OK_COUNT = 2;
 const SYNC_RESUME_CHASE_MAX_MS = 1500;
 const SYNC_RESUME_CHASE_ROOM_SEC = 3;
+
+/*
+【v324】再開の頭出しで、合わせる拍より何ms 先を狙うか(実時間の ms。冒頭の【v324 XPERIA は速くすると後から効く】)。
+
+進みすぎの側に着けて、⑤で「遅くするだけ」で拍まで寄せるためです。頭出しの着く所のばらつきは −40〜+66ms
+(v322・v323 の実機)なので、40ms 先なら、ほぼ必ず進みすぎの側(0〜+106ms)に着きます。
+大きくするほど遅れ側に着きにくくなりますが、寄せる時間(▶ から音が出るまで)が延びます
+(⑤の速さの決め方〔SYNC_RESUME_CHASE_TAU_SEC 0.3秒〕で、40ms を ±6ms 以内へ寄せて2回確かめるまで約0.7〜0.9秒。
+sandbox/test-sync-resume-v324.html の B)。
+⚠️ 狙うのは頭出しの位置だけです。④⑤の「居るべき位置」は合わせる拍のまま(ずらさない)なので、
+   ④で測るずれは、ちょうどに着けば +40ms と出ます。
+*/
+const SYNC_RESUME_AIM_AHEAD_MS = 40;
 
 /*
 【v323】繋ぐ位置の近くで止めた時に、どこまで戻して合わせるか(実秒。冒頭の【v323 繋ぐ位置の近くで止めた時…】)。
@@ -8273,6 +8325,8 @@ function scheduleSyncResumeFire(resume){
  * v241 は頭出しが終わったらすぐ音量を上げていましたが、v242 からは
  * verifySyncResume() で「揃ったか」を確かめてから上げます(冒頭の【流れ】④)。
  *
+ * 【v324】拍ちょうどではなく、SYNC_RESUME_AIM_AHEAD_MS(40ms)先を狙って頭出しします(冒頭の【流れ】③)。
+ *
  * @param {Object} resume - この約束(syncResume)
  */
 function syncResumeFire(resume){
@@ -8307,7 +8361,13 @@ function syncResumeFire(resume){
 
     const rate = getSyncDeckBaseRate(deck);
 
-    const seekToSec = Math.max(0,resume.targetSec + lateMs / 1000 * rate);
+    /*
+    【v324】合わせる拍より SYNC_RESUME_AIM_AHEAD_MS(40ms)先を狙います(進みすぎの側に着けて、⑤で遅くするだけで
+    寄せるため。冒頭の【v324 XPERIA は速くすると後から効く】)。命令の遅れ(lateMs)の打ち消しと同じく、ms を
+    曲の秒に直して足します。
+    ④(verifySyncResume)の「本当の待ち」は、この seekToSec(狙った位置)から進んだ分で測るので、ずらしても狂いません。
+    */
+    const seekToSec = Math.max(0,resume.targetSec + (lateMs + SYNC_RESUME_AIM_AHEAD_MS) / 1000 * rate);
 
     deck.currentTime = seekToSec;
 
@@ -8331,6 +8391,8 @@ function syncResumeFire(resume){
  *
  *     ・【v322】ずれが SYNC_RESUME_RESEEK_MS を超えていて、まだやり直せる
  *       → 本当の待ちで次の格子の拍へもう一度(scheduleSyncResumeFire)
+ *       【v324】超えたのが進みすぎの側の時だけ。遅れ側(−6ms より後ろ)は、大きさに関係なくやり直す
+ *       (⑤が遅くするだけになったため。冒頭の【流れ】④)
  *     ・【v322】それ以外 → 音量0のまま、速さを少し変えて寄せる(chaseSyncResume)
  *       【v323】ずれが小さい(±12ms 以内)時も、ここへ来ます。寄せる係が 0.1秒おきに測り、
  *       2回続けて ±6ms 以内なら音量を上げます(冒頭の【流れ】④の理由)
@@ -8367,9 +8429,10 @@ function verifySyncResume(resume,issuedAtMs,seekToSec,lateMs){
 
         syncSeekLagMs = lagMs;
 
+        // 【v324】🐛 に「何ms 先を狙ったか」も出します(ちょうど着けば、ずれは +40ms と出るため)
         resume.checks.push(
             resume.seekCount + "回目 ずれ " + formatSyncSignedMs(errMs) +
-            "(頭出しの待ち 使った " + Math.round(usedLagMs) + "ms / 本当 " + Math.round(lagMs) + "ms" +
+            "(" + SYNC_RESUME_AIM_AHEAD_MS + "ms 先を狙った・頭出しの待ち 使った " + Math.round(usedLagMs) + "ms / 本当 " + Math.round(lagMs) + "ms" +
             "・命令の遅れ " + formatSyncSignedMs(lateMs) + ")"
         );
 
@@ -8382,8 +8445,16 @@ function verifySyncResume(resume,issuedAtMs,seekToSec,lateMs){
         /*
         【v322】大きく外れていて、まだやり直せる時だけ、本当の待ちで次の格子の拍へもう一度頭出しします
         (音量0のまま。XPERIA の頭出しの待ちの大外れのような時。SYNC_RESUME_RESEEK_MS のコメント)。
+        【v324】⑤は遅くするだけなので、やり直すのは次の2つの時です(冒頭の【流れ】④)。
+            ・進みすぎが SYNC_RESUME_RESEEK_MS(120ms)を超えた … 遅くしても 1.5秒で寄せきれない
+            ・遅れ側(−SYNC_RESUME_CHASE_OK_MS より後ろ)      … 遅くするだけでは寄せられない
+              (40ms 先を狙っても遅れ側に着くのは、着く所が 46ms 以上遅れた時だけ。ふつうは起きない)
+        v322〜v323 は「±120ms を超えた時」だけでした(遅れ側は速くして寄せていた)。
         */
-        if(Math.abs(errMs) > SYNC_RESUME_RESEEK_MS && resume.seekCount < SYNC_RESUME_SEEK_MAX){
+        const tooFarAhead = (errMs > SYNC_RESUME_RESEEK_MS);
+        const behind = (errMs < -SYNC_RESUME_CHASE_OK_MS);
+
+        if((tooFarAhead || behind) && resume.seekCount < SYNC_RESUME_SEEK_MAX){
 
             scheduleSyncResumeFire(resume);
 
@@ -8458,8 +8529,13 @@ function verifySyncResume(resume,issuedAtMs,seekToSec,lateMs){
  *     居るべき位置 = 合わせる拍 +(今 − 合わせる瞬間)× 本来の速さ
  *                    (verifySyncResume・measureSyncAlignment と同じ物差し)
  *
+ *     【v324】遅くするだけで寄せます(startDeckChase の opts.slowOnly。冒頭の【v324 XPERIA は速くすると後から効く】)。
+ *     ③で 40ms 先を狙って頭出ししてあるので、ふつうは進みすぎの側から拍へ寄っていきます。
+ *
  *     ・ずれが ±SYNC_RESUME_CHASE_OK_MS 以内に SYNC_RESUME_CHASE_OK_COUNT 回続けて入った
  *       → 本来の速さに戻して、音量を上げる(raiseSyncResume)
+ *     ・【v324】遅れ側(−SYNC_RESUME_CHASE_OK_MS より後ろ)に SYNC_RESUME_CHASE_OK_COUNT 回続けて入った
+ *       → 遅くしても寄らないので、そのまま音量を上げる(数ms 遅れて聞こえ始める。速くはしない)
  *     ・SYNC_RESUME_CHASE_MAX_MS たっても入らない → 本来の速さに戻して、そのまま音量を上げる
  *     ・繋ぐ位置まで SYNC_RESUME_CHASE_ROOM_SEC 秒ない → 寄せずに、そのまま音量を上げる
  *       (v323)繋ぐ位置を過ぎてから止めた時・🎬頭出し接続の時は、曲の終わりまでで数える(約束の limitSec)
@@ -8513,6 +8589,9 @@ function chaseSyncResume(resume,verifiedErrMs){
     let okCount = 0;
     let seenSamples = 0;
 
+    // 【v324】ずれが続けて「遅れ側」に入った回数(遅くするだけでは寄らないので、音を出す合図)
+    let behindCount = 0;
+
     const chase = startDeckChase({
 
         deck  : deck,
@@ -8522,6 +8601,9 @@ function chaseSyncResume(resume,verifiedErrMs){
         tickMs    : SYNC_RESUME_CHASE_TICK_MS,
         tauSec    : SYNC_RESUME_CHASE_TAU_SEC,
         maxRateDev: SYNC_RESUME_CHASE_MAX_DEV,
+
+        // 【v324】遅くするだけ(速くしない。冒頭の【v324 XPERIA は速くすると後から効く】)
+        slowOnly  : true,
 
         /*
         終わりは下の watch が決めるので(揃った・時間切れ)、係の側の「揃えたい瞬間が近づいたら終える」
@@ -8592,11 +8674,26 @@ function chaseSyncResume(resume,verifiedErrMs){
 
             okCount = (Math.abs(chase.lastErrMs) <= SYNC_RESUME_CHASE_OK_MS) ? okCount + 1 : 0;
 
+            // 【v324】遅れ側に入ったかも数えます
+            behindCount = (chase.lastErrMs < -SYNC_RESUME_CHASE_OK_MS) ? behindCount + 1 : 0;
+
         }
 
         if(okCount >= SYNC_RESUME_CHASE_OK_COUNT){
 
             finish("揃った");
+
+            return;
+
+        }
+
+        /*
+        【v324】遅れ側で落ち着いた(遅くするだけでは寄らない)。速くはせずに、そのまま音を出します
+        (速くすると XPERIA で後から先へ行き過ぎるため。数ms 遅れて聞こえ始めるだけで済む)。
+        */
+        if(behindCount >= SYNC_RESUME_CHASE_OK_COUNT){
+
+            finish("遅れ側(速くはしないので、このまま)");
 
             return;
 
