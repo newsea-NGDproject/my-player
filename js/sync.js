@@ -7276,15 +7276,22 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
 
   鳴り始めた('play')… イヤホンの ▶・画面の ▶・電話の後に Chrome が
                        鳴らし直した・のり注入やマイピッチ設定を閉じた、のどれでも
+    ⓪【v323】合わせる拍(曲のどこから鳴らすか)を決める(decideSyncResumeTarget)
+         ・ふつうは「止めた位置の直後の拍」
+         ・繋ぐ位置まで SYNC_RESUME_CONNECT_ROOM_SEC(8秒)ない所で止めていたら、繋ぐ位置の8秒前の拍まで戻る
+           (下の【v323 繋ぐ位置の近くで止めた時・曲が最後まで鳴り終わった時】)
     ① 曲が実際に進み出すのを待つ(音の出口を起こす時間・鳴り出しの待ち)
-    ② 「止めた位置の直後の拍」を、みんなの拍の格子に乗せる瞬間を選ぶ
+    ② ⓪の拍を、みんなの拍の格子に乗せる瞬間を選ぶ
        (今から間に合う、いちばん近い格子の拍)
     ③ その瞬間より「頭出しの待ち」ぶん前に、その拍へ頭出しする
     ④【v242】曲が動き出したら、音量0のまま位置を測って「揃ったか」を確かめる
-         ・ずれが SYNC_RESUME_VERIFY_OK_MS(±12ms)以内 → 30msで音量を上げる
          ・【v322】大きく外れていた(SYNC_RESUME_RESEEK_MS = 120ms 超)→ その場で測った
            頭出しの待ちで、次の格子の拍へもう一度頭出し(頭出しは最大 SYNC_RESUME_SEEK_MAX 回)
          ・【v322】それ以外 → ⑤へ
+           (【v323】±12ms 以内でも⑤へ。v242〜v322 は ±12ms 以内ならすぐ音量を上げていたが、
+            v322 の実機で、すぐ上げた3回のうち2回が、その端末のふだんより +28ms・+53ms 先にいた。
+            頭出しの直後の測り方では、まだ位置の読みが落ち着いていない時がある。⑤で 0.1秒おきに
+            2回続けて揃っているのを確かめてから上げる。そのぶん約0.3秒延びる)
     ⑤【v322】音量0のまま、速さを少し変えて寄せる(追いかけ補正。chaseSyncResume)
          ・ずれが SYNC_RESUME_CHASE_OK_MS(±6ms)以内に2回続けて入ったら、本来の速さに戻して音量を上げる
          ・SYNC_RESUME_CHASE_MAX_MS(1.5秒)たっても入らなければ、そのまま音量を上げる(無音のままにしない)
@@ -7315,7 +7322,40 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
      1.0〜1.8秒になる見込みです(v321 の実機は 0.79〜1.02秒。竹弘の目標の1秒より長くなる)。
      実際に聞こえ始めるのは、それに伸び縮みの部品の遅れ(0.15秒。raiseSyncResume)を足した時です(v312 から同じ)。
      竹弘 OK 2026-12-13「直し方はOKです。先に直して下さい」。
-     ずれが最初から ±12ms 以内の時は、今までどおり⑤を飛ばします。
+     v322 の実機(2026-12-13 S20・S26・XPERIA)は、寄せた再開が 0.93〜1.49秒(時間切れの1回だけ 1.89秒)。
+     【v323】ずれが最初から ±12ms 以内の時も⑤を通るようにしたので(上の④)、その時は v322 の 0.27〜0.43秒が
+     0.6〜0.8秒ほどになる見込みです(⑤が2回測るまで約0.3秒。sandbox/test-sync-resume-v323.html)。
+
+  【v323 繋ぐ位置の近くで止めた時・曲が最後まで鳴り終わった時】
+  v322 の実機(2026-12-13)で、XPERIA が繋ぐ位置の 0.2秒前(助走の途中)で止まりました。v241〜v322 は
+  「止めた位置の直後の拍が、もう繋ぐ位置より後」なら合わせ直さなかったので、
+      ・再開しても合わせ直さない(止めていた時間の分だけ、みんなの拍とずれたまま鳴る)
+      ・止めた時に繋ぐ準備も取りやめているので、繋がずに繋ぐ位置を過ぎる
+      ・その後に止めて再開しても、繋ぐ位置より後なので、やはり合わせ直さない(3回)
+      ・曲が最後まで鳴り終わり、次の曲は頭から鳴る(「違う曲」なので合わせ直さない)
+  となり、約1分 XPERIA だけずれていました(竹弘「3端末の一時停止、再開を繰り返した所ズレました」)。
+  v323 から、合わせる拍を decideSyncResumeTarget で次のように決めます(竹弘 OK 2026-12-13)。
+
+      止めた位置が繋ぐ位置より前で、直後の拍から繋ぐ位置まで 8秒(SYNC_RESUME_CONNECT_ROOM_SEC)ない
+          → 繋ぐ位置の8秒前の拍まで戻して合わせる。その後はいつもどおり助走して繋ぐ。
+            止めた所の数秒前(最大で8秒と1拍ほど)が、もう一度聞こえる
+            (みんなは別々の曲を聴いているので、曲が少し戻っても、拍さえ揃えばよい)
+      止めた位置が繋ぐ位置より後(繋ぎそこねた後だけ起きる)・🎬頭出し接続(繋ぐのは曲の終わり)
+          → 直後の拍で合わせる(曲の終わりまで、みんなの拍に乗ったまま鳴る)。
+            ただし曲の終わりまで SYNC_RESUME_CHASE_ROOM_SEC(3秒)ないなら合わせない(すぐ終わって、下へ)
+      曲が最後まで鳴り終わって、次の曲が頭から始まった(繋ぎそこねた時の受け皿)
+          → 鳴り終わった時の 'pause' で作った約束を、次の曲に付け替えて合わせる
+            (handleSyncPause の atSongEnd・handleSyncPlay)。曲の頭の1秒ほどは音量0のまま過ぎる。
+            1曲ループで同じ曲がまた頭から鳴った時・鳴り終わった曲の ▶ を押した時も同じ
+
+  8秒の理由:合わせ直しに最大約2秒(格子の拍まで 0〜1拍 + 確かめる時間 + ⑤の1.5秒)かかり、その後に
+  助走(js/connect.js)が最低3秒(CONNECT_MIN_PRE_ROLL_SEC)と、助走の追いかけ補正の時間が要るため。
+  (v322 の実機で、繋ぐ位置の約10秒前で止めた S20 は、合わせ直し → 助走 8.77秒 → 繋ぎのずれ +1ms だった)
+
+  ⚠️ 戻す時は、鳴り始めた瞬間(handleSyncPlay)に、音量0のまま先に8秒前の拍へ移しておきます。
+     止めた位置(繋ぐ位置のすぐ手前)のまま鳴らすと、合わせ直している最中に js/connect.js が助走を始めて
+     「あと◯秒で繋ぐ」を予約し、その予約は③で戻しても置き直されないので、音を上げる前に繋いでしまうためです
+     (主役のデッキが替わり、音量0のまま約束が残る)。
 
   ⚠️ v241 の実機テスト(2026-10-18)で、XPERIA は頭出しの待ちが再開のたびに
      26〜112ms とばらつき、再開位置が +11 / +15 / −87 / +59ms と外れました
@@ -7351,8 +7391,10 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
 
     ・同期スタートの前 / 🕺ノリノリRunでない / ③の基準が無い
     ・止めた時と違うデッキ・違う曲が鳴り始めた(曲をタップした・⏭ など)
+      (【v323】曲が最後まで鳴り終わって次の曲が始まった時は、付け替えて合わせる。上の【v323 …】)
     ・ノリ注入されていない曲(拍の位置が分からない)
-    ・止めた位置の直後の拍が、もう繋ぐ位置(endTS)より後
+    ・【v323】繋ぐ位置より後(または🎬頭出し接続)で止めていて、直後の拍から曲の終わりまで3秒ない
+      (v241〜v322 は「直後の拍が、もう繋ぐ位置(endTS)より後」なら合わせなかった。上の【v323 …】)
 
 ⚠️ 次の一時停止は、竹弘が止めたものではないので約束を作りません。
     ・🎬頭出し接続の無音で、先行曲が止まる時(isConnectSilence)
@@ -7417,9 +7459,8 @@ const SYNC_RESUME_MOVED_SEC = 0.03;
 /*
 【v242】頭出しの後に「揃ったか」を確かめる時の決めごと(冒頭の【流れ】④)。
 
-    SYNC_RESUME_VERIFY_OK_MS       … このずれ(ms)以内なら「揃った」として音量を上げる。
-                                     接続の合格基準(30ms)より狭くし、実測で GALAXY が
-                                     収まっていた ±8ms より少し広くしてある
+    (v242〜v322 にあった SYNC_RESUME_VERIFY_OK_MS〔±12ms 以内ならすぐ音量を上げる〕は、v323 で外しました。
+     ±12ms 以内でも⑤で2回確かめてから上げます。理由は冒頭の【流れ】④)
     SYNC_RESUME_SEEK_MAX           … 頭出しの回数の上限(最初の1回 + やり直し)。
                                      やり直すたびに約0.5秒延びるので、竹弘の目標(1秒)と
                                      相談して2回まで。
@@ -7432,7 +7473,6 @@ const SYNC_RESUME_MOVED_SEC = 0.03;
     SYNC_RESUME_VERIFY_WAIT_MAX_MS … 頭出しから、この時間(ms)たっても曲が動き出さなければ、
                                      確かめるのをあきらめて音量を上げる(無音のままにしない)
 */
-const SYNC_RESUME_VERIFY_OK_MS = 12;
 const SYNC_RESUME_SEEK_MAX = 2;
 const SYNC_RESUME_VERIFY_MOVED_SEC = 0.03;
 const SYNC_RESUME_VERIFY_SAMPLES = 2;
@@ -7460,6 +7500,9 @@ const SYNC_RESUME_VERIFY_WAIT_MAX_MS = 800;
     SYNC_RESUME_CHASE_ROOM_SEC … 繋ぐ位置まで、これ(実秒)より近い時は寄せずに音量を上げる。寄せている間に
                                  次の曲へ繋がると、主役のデッキが替わって音量0のまま残るため
                                  (寄せる時間の上限 1.5秒 + 余裕)
+                                 (v323)繋ぐ位置を過ぎてから止めた時・🎬頭出し接続の時は「繋ぐ位置」の代わりに
+                                 曲の終わりで数える(resume.limitSec)。直後の拍から曲の終わりまでこれより短ければ、
+                                 合わせ直しそのものをしない(すぐ曲が終わり、次の曲で合わせる。冒頭の【v323 …】)
 */
 const SYNC_RESUME_RESEEK_MS = 120;
 const SYNC_RESUME_CHASE_TICK_MS = 100;
@@ -7469,6 +7512,15 @@ const SYNC_RESUME_CHASE_OK_MS = 6;
 const SYNC_RESUME_CHASE_OK_COUNT = 2;
 const SYNC_RESUME_CHASE_MAX_MS = 1500;
 const SYNC_RESUME_CHASE_ROOM_SEC = 3;
+
+/*
+【v323】繋ぐ位置の近くで止めた時に、どこまで戻して合わせるか(実秒。冒頭の【v323 繋ぐ位置の近くで止めた時…】)。
+
+止めた位置の直後の拍から繋ぐ位置まで、これより短ければ、繋ぐ位置のこの秒数前の拍まで戻して合わせます。
+合わせ直し(最大約2秒)の後に、助走(最低3秒)と助走の追いかけ補正の時間を残すための長さです。
+長くするほど、戻って聞こえ直す所が長くなります(最大で、この秒数と1拍ほど)。
+*/
+const SYNC_RESUME_CONNECT_ROOM_SEC = 8;
 
 /*
 【v245】寝ずの番(レイヤー5。js/keep-awake.js)に掛ける札の名前。
@@ -7510,6 +7562,11 @@ const SYNC_KEEP_AWAKE_TAG = "同期の一時停止";
     timerIds   … 予約した setTimeout の番号(取り消す時に使う)
     chase      … 【v322】速さで寄せている係(js/connect.js の startDeckChase が返すもの)。null = 寄せていない。
                  止める時は clearSyncResumeTimers が一緒に止めます(速さも本来の値へ戻る)
+    atSongEnd  … 【v323】曲が最後まで鳴り終わって止まった時の約束か(次の曲が頭から始まったら、付け替えて合わせる。
+                 付け替えたら false に戻す)
+    limitSec   … 【v323】合わせ直しを邪魔されずに続けられる所(曲の何秒目)。繋ぐ位置、または曲の終わり。
+                 寄せてよいか(chaseSyncResume)・やり直す拍がはみ出していないか(syncResumeFire)を見るのに使う
+    note       … 【v323】合わせる拍を、ふつうと違う決め方にした時の説明(🐛パネル用の文字。ふつうは "")
 
 ⚠️ isSyncWarmingUp() は、これが null でない間 true を返します
    (止めている間・合わせ直している間は、ノリノリアシストを鳴らさない)。
@@ -7559,6 +7616,170 @@ function findSyncNextBeatSec(track,sec){
     const k = Math.ceil((sec - beat0Sec) / beatSongSec - 0.000001);
 
     return beat0Sec + k * beatSongSec;
+
+}
+
+/**
+ * 曲の中で、ある位置と同じか、それより前の、いちばん近い拍(曲の何秒目)を返します(v323)。
+ *
+ * findSyncNextBeatSec の「前向き」版です。同じ拍の並び(0拍目から走る1拍ずつ)の上で数えます。
+ * Math.floor は「その数以下で、いちばん大きい整数」(例:2.7 → 2、−0.3 → −1)。
+ * + 0.000001 は計算の誤差よけです(ちょうど拍の上にある時に、1つ前の拍にならないように)。
+ *
+ * @param  {Object} track - 曲(ノリ注入済み)
+ * @param  {number} sec   - 位置(曲の何秒目)
+ * @return {number} その位置以前の、いちばん近い拍の位置。計算できない時は NaN
+ */
+function findSyncPrevBeatSec(track,sec){
+
+    const beatSongSec = getRunnerBeatSongSec(track);
+
+    const beat0Sec = getBeat0AtSec(track);
+
+    if(!isFinite(beatSongSec) || beatSongSec <= 0){ return NaN; }
+
+    const k = Math.floor((sec - beat0Sec) / beatSongSec + 0.000001);
+
+    return beat0Sec + k * beatSongSec;
+
+}
+
+/**
+ * 曲の繋ぎ方が「🎬頭出し接続」かを返します(v323)。
+ *
+ * 🎬 は繋ぐ位置(13拍目)では繋がず、曲の終わりまで鳴らしてから次の曲の頭へ進みます。
+ * 再開で合わせる拍を決める時(decideSyncResumeTarget)に、「繋ぐ位置」の代わりに曲の終わりを見るのに使います。
+ *
+ * ⚠️ connectStyle・CONNECT_STYLE_HEAD は js/connect.js の変数です。typeof で確かめるのは、
+ *    試験のページなど connect.js が無い所でも止まらないためです(raiseSyncResume の connectState と同じ)。
+ *
+ * @return {boolean}
+ */
+function isSyncHeadConnectStyle(){
+
+    return typeof connectStyle !== "undefined" &&
+           typeof CONNECT_STYLE_HEAD !== "undefined" &&
+           connectStyle === CONNECT_STYLE_HEAD;
+
+}
+
+/**
+ * 再開した時に、曲のどこ(どの拍)から鳴らして、みんなの拍に合わせるかを決めます(v323。冒頭の【流れ】⓪)。
+ *
+ * くわしい決まりと理由は、冒頭の【v323 繋ぐ位置の近くで止めた時・曲が最後まで鳴り終わった時】。
+ *
+ *     止めた位置が繋ぐ位置より前(🎬 でない)
+ *         直後の拍から繋ぐ位置まで 8秒以上 → 直後の拍(v241〜v322 と同じ)
+ *         8秒ない                          → 繋ぐ位置の8秒前の拍まで戻る
+ *     止めた位置が繋ぐ位置より後・🎬頭出し接続
+ *         直後の拍から曲の終わりまで 3秒以上 → 直後の拍
+ *         3秒ない                            → 合わせない(skipWhy)
+ *
+ * 秒数はどれも実秒(腕時計の秒)です。曲の秒 ÷ 本来の速さ = 実秒。
+ *
+ * @param  {Object}           track     - 曲(ノリ注入済み)
+ * @param  {HTMLAudioElement} deck      - その曲を鳴らすデッキ(本来の速さと曲の長さを見る)
+ * @param  {number}           pausedSec - 止めた位置(曲の何秒目)
+ * @return {{targetSec:number, limitSec:number, note:string, skipWhy:string}}
+ *         targetSec … 合わせる拍 / limitSec … 合わせ直しを邪魔されずに続けられる所(約束の limitSec)/
+ *         note … 🐛パネル用の説明(ふつうは "")/ skipWhy … 合わせない時の理由(合わせる時は "")
+ */
+function decideSyncResumeTarget(track,deck,pausedSec){
+
+    const answer = { targetSec:NaN, limitSec:NaN, note:"", skipWhy:"" };
+
+    const nextSec = findSyncNextBeatSec(track,pausedSec);
+
+    const rate = getSyncDeckBaseRate(deck);
+
+    if(!isFinite(nextSec) || !(rate > 0)){
+
+        answer.skipWhy = "拍の位置が分からない";
+
+        return answer;
+
+    }
+
+    // (v277)繋ぐ位置は getConnectAtSec で(×½・×¼ は endTS より手前。buildSyncResumePlan のコメント)
+    const connectAtSec = getConnectAtSec(track);
+
+    // ---- 繋ぐ位置の手前で止めた(🎬 でない)----
+    if(!isSyncHeadConnectStyle() && pausedSec < connectAtSec){
+
+        answer.limitSec = connectAtSec;
+
+        const roomSec = (connectAtSec - nextSec) / rate;
+
+        if(roomSec >= SYNC_RESUME_CONNECT_ROOM_SEC){
+
+            answer.targetSec = nextSec;
+
+            return answer;
+
+        }
+
+        // 繋ぐ位置の8秒前(曲の秒)と同じか、それより前の、いちばん近い拍まで戻ります
+        const backSec = findSyncPrevBeatSec(track,connectAtSec - SYNC_RESUME_CONNECT_ROOM_SEC * rate);
+
+        /*
+        戻る拍が曲の頭より前になる(繋ぐ位置が曲の頭から8秒もない、ふつうは無い曲)時は、戻らずに
+        直後の拍にします。それも繋ぐ位置を越えるなら、v322 までと同じく合わせません。
+        */
+        if(!(backSec >= 0)){
+
+            if(nextSec < connectAtSec){
+
+                answer.targetSec = nextSec;
+
+                return answer;
+
+            }
+
+            answer.skipWhy = "止めた位置が繋ぐ位置に近すぎる(戻れる拍が無い)";
+
+            return answer;
+
+        }
+
+        answer.targetSec = backSec;
+
+        answer.note =
+            "繋ぐ位置まで " + (Math.max(0,(connectAtSec - pausedSec) / rate)).toFixed(1) + "秒の所で止めたので、" +
+            ((pausedSec - backSec) / rate).toFixed(1) + "秒戻って、繋ぐ位置の " + SYNC_RESUME_CONNECT_ROOM_SEC + "秒前の拍から";
+
+        return answer;
+
+    }
+
+    // ---- 繋ぐ位置を過ぎてから止めた・🎬頭出し接続:曲の終わりまでに合わせる ----
+    /*
+    曲の長さは <audio> が実際に測った値を使います(js/connect.js の maybeStartHeadConnect と同じ理由)。
+    読めない時だけ、DB の値(track.duration)を使います。
+    */
+    const durationSec = (isFinite(deck.duration) && deck.duration > 0) ? deck.duration : track.duration;
+
+    answer.limitSec = durationSec;
+
+    const endRoomSec = (durationSec - nextSec) / rate;
+
+    // 「!(a >= b)」は、曲の長さが分からない(NaN)時も「足りない」側に入れるための書き方です
+    if(!(endRoomSec >= SYNC_RESUME_CHASE_ROOM_SEC)){
+
+        answer.skipWhy = "止めた位置が曲の終わりに近すぎる(終わったら、次の曲で合わせます)";
+
+        return answer;
+
+    }
+
+    answer.targetSec = nextSec;
+
+    if(!isSyncHeadConnectStyle()){
+
+        answer.note = "繋ぐ位置を過ぎていたので、繋がずに曲の終わりまで合わせます";
+
+    }
+
+    return answer;
 
 }
 
@@ -7729,11 +7950,22 @@ function handleSyncPause(){
 
     clearSyncResumeTimers();
 
+    /*
+    【v323】曲が最後まで鳴り終わって止まったのか(冒頭の【v323 …】)。
+    曲が終わると、<audio> は 'pause' → 'ended' の順に知らせます。'pause' の時点で deck.ended はもう true です。
+    念のため「位置が曲の長さに届いている」でも確かめます(0.05秒は読み取りの誤差よけ)。
+    */
+    const atSongEnd = deck.ended === true ||
+                      (isFinite(deck.duration) && deck.duration > 0 && deck.currentTime >= deck.duration - 0.05);
+
     syncResume = {
         phase:"paused",
         deck:deck,
         track:track,
         pausedSec:pausedSec,
+        atSongEnd:atSongEnd,
+        limitSec:NaN,
+        note:"",
         playAtMs:0,
         movedAtMs:0,
         moved:false,
@@ -7806,6 +8038,25 @@ function handleSyncPlay(){
     const deck = audioPlayer;
     const track = getDeckTrack(deck);
 
+    /*
+    【v323】曲が最後まで鳴り終わって止まった約束(atSongEnd)で、次の曲が鳴り始めたなら、
+    約束をその曲に付け替えて、その曲をみんなの拍に合わせます(冒頭の【v323 …】の3つ目)。
+    繋ぎそこねた時(繋ぐ位置の手前で止めて戻れなかった・助走が間に合わなかった など)に、
+    js/queue.js の「次の曲へ」が次の曲を頭から鳴らした所です。止めた位置は、今の位置(ほぼ曲の頭)にします。
+    鳴り終わった時の 'pause' で、全体の音量つまみはもう0なので(handleSyncPause)、合わせ終わるまで聞こえません。
+    デッキと曲が同じ時(1曲ループで同じ曲をまた頭から・鳴り終わった曲の ▶ を押した)も付け替えます。
+    鳴り終わった <audio> は、play() で曲の頭から鳴り直すので、止めた位置(曲の終わり)から合わせることは無いためです。
+    */
+    if(resume.atSongEnd){
+
+        resume.deck = deck;
+        resume.track = track;
+        resume.pausedSec = deck.currentTime;
+        resume.atSongEnd = false;
+        resume.note = "曲が最後まで鳴り終わったので、次に鳴り始めた曲を頭から合わせます";
+
+    }
+
     // ---- 合わせ直さない場面なら、約束を取り消して、すぐ音を出します ----
 
     let skipWhy = "";
@@ -7827,12 +8078,24 @@ function handleSyncPlay(){
     }
     else{
 
-        resume.targetSec = findSyncNextBeatSec(track,resume.pausedSec);
+        /*
+        【v323】合わせる拍を決めます(decideSyncResumeTarget。冒頭の【流れ】⓪)。
+        v241〜v322 は「止めた位置の直後の拍が、もう繋ぐ位置より後」なら合わせませんでした。
+        */
+        const plan = decideSyncResumeTarget(track,deck,resume.pausedSec);
 
-        // (v277)繋ぐ位置は getConnectAtSec で(×½・×¼ は endTS より手前。buildSyncResumePlan のコメント)
-        if(!isFinite(resume.targetSec) || resume.targetSec >= getConnectAtSec(track)){
+        if(plan.skipWhy){
 
-            skipWhy = "止めた位置が繋ぐ位置に近すぎる";
+            skipWhy = plan.skipWhy;
+
+        }
+        else{
+
+            resume.targetSec = plan.targetSec;
+            resume.limitSec = plan.limitSec;
+
+            // 付け替えの説明(上)がある時は、そちらを残します
+            if(plan.note){ resume.note = resume.note ? resume.note + "・" + plan.note : plan.note; }
 
         }
 
@@ -7853,6 +8116,33 @@ function handleSyncPlay(){
 
     // 念のため、もう一度消しておきます(止めている間に誰かが戻していても)
     setSyncResumeVolume(deck,0);
+
+    /*
+    【v323】合わせる拍が今の位置より前(繋ぐ位置の手前から8秒前の拍へ戻る時・合わせ直している途中でまた止めた時)は、
+    今すぐ(音量0のまま)その拍へ移しておきます。③の頭出しは、その後でいつもどおり格子の拍の瞬間にします
+    (ここは「大まかに先に移す」だけ)。
+
+    ⚠️ なぜ先に移すのか:今の位置のまま鳴らしておくと、繋ぐ位置のすぐ手前なので、js/connect.js が
+       timeupdate で助走を始め、「あと何秒で繋ぐか」を setTimeout で予約します(scheduleConnect)。その予約は、
+       後で③が戻しても置き直されません。音を上げる前(合わせ直している最中)に予約の時刻が来ると、
+       戻した位置のまま繋いでしまい、主役のデッキが替わります(音量0のまま約束が残る)。先に戻しておけば、
+       助走は戻した位置(繋ぐ位置の約8秒前)から数えて予約され、音を上げる時の取りやめ
+       (raiseSyncResume の cancelConnect)より後になります。
+       念のため、もう繋ぐ準備が始まっていたら、ここでも取りやめます(戻した位置で js/connect.js が始め直す)。
+       connecting の確かめ方は raiseSyncResume と同じです(準備が無い時に cancelConnect を呼ぶと、
+       裏で鳴り終わりかけの先行曲の音量まで0にするため、準備がある時だけ呼びます)。
+    */
+    if(resume.targetSec < deck.currentTime){
+
+        deck.currentTime = resume.targetSec;
+
+        const connecting =
+            (typeof connectState !== "undefined" && connectState !== null) ||
+            (typeof isPreRolling !== "undefined" && isPreRolling === true);
+
+        if(connecting){ cancelConnect(); }
+
+    }
 
     waitSyncResumeMoving(resume,deck.currentTime);
 
@@ -7994,11 +8284,15 @@ function syncResumeFire(resume){
     // 曲が替わった・止められた時は、何もしません(止めた時は 'pause' の側が引き継ぐ)
     if(deck !== audioPlayer || deck.paused){ return; }
 
-    // やり直しの拍が繋ぐ位置より後になっていたら、もう頭出しせずに音を出します
-    // (v277)繋ぐ位置は getConnectAtSec で(×½・×¼ は endTS より手前)
-    if(resume.targetSec >= getConnectAtSec(resume.track)){
+    /*
+    やり直しの拍が繋ぐ位置より後になっていたら、もう頭出しせずに音を出します
+    (v277)繋ぐ位置は getConnectAtSec で(×½・×¼ は endTS より手前)
+    (v323)繋ぐ位置を過ぎてから止めた時・🎬頭出し接続の時は、曲の終わりで見ます(約束の limitSec。
+    decideSyncResumeTarget が決める)。「!(a < b)」は limitSec が NaN の時も「はみ出した」側に入れる書き方です
+    */
+    if(!(resume.targetSec < resume.limitSec)){
 
-        resume.checks.push("やり直す拍が繋ぐ位置より後なので、このまま音を出します");
+        resume.checks.push("やり直す拍が繋ぐ位置(または曲の終わり)より後なので、このまま音を出します");
 
         raiseSyncResume(resume,null);
 
@@ -8035,14 +8329,15 @@ function syncResumeFire(resume){
  *     本当の待ち  = (今 − 頭出しを命令した時刻)− 頭出しした位置から進んだぶん
  *                   (syncProbeSeekLag と同じ考え方)
  *
- *     ・ずれが ±SYNC_RESUME_VERIFY_OK_MS 以内 → 音量を上げる(raiseSyncResume)
  *     ・【v322】ずれが SYNC_RESUME_RESEEK_MS を超えていて、まだやり直せる
  *       → 本当の待ちで次の格子の拍へもう一度(scheduleSyncResumeFire)
- *     ・【v322】それ以外(外れていた・もう頭出しはやり直せない)
- *       → 音量0のまま、速さを少し変えて寄せる(chaseSyncResume)
+ *     ・【v322】それ以外 → 音量0のまま、速さを少し変えて寄せる(chaseSyncResume)
+ *       【v323】ずれが小さい(±12ms 以内)時も、ここへ来ます。寄せる係が 0.1秒おきに測り、
+ *       2回続けて ±6ms 以内なら音量を上げます(冒頭の【流れ】④の理由)
  *     (v242〜v321 は、外れていれば大きさに関係なく頭出しをやり直し、2回目も外れていたら
  *      そのまま音量を上げていました。v315 の後は頭出しの着く所が毎回ばらつくので、
- *      やり直しても揃わなかった。冒頭の【v322 なぜ⑤を足したのか】)
+ *      やり直しても揃わなかった。冒頭の【v322 なぜ⑤を足したのか】。
+ *      v242〜v322 は ±12ms 以内ならすぐ音量を上げていました)
  *
  * 本当の待ちは、このスマホの頭出しの待ち(syncSeekLagMs)として、次の頭出しに使います。
  *
@@ -8078,13 +8373,11 @@ function verifySyncResume(resume,issuedAtMs,seekToSec,lateMs){
             "・命令の遅れ " + formatSyncSignedMs(lateMs) + ")"
         );
 
-        if(Math.abs(errMs) <= SYNC_RESUME_VERIFY_OK_MS){
-
-            raiseSyncResume(resume,errMs);
-
-            return;
-
-        }
+        /*
+        【v323】v242〜v322 はここで「±12ms 以内なら、すぐ音量を上げる」をしていました。v322 の実機で、すぐ上げた
+        3回のうち2回が、その端末のふだんより +28ms・+53ms 先にいたので外しました(冒頭の【流れ】④)。
+        小さいずれも、下の⑤(chaseSyncResume)で2回続けて確かめてから上げます。
+        */
 
         /*
         【v322】大きく外れていて、まだやり直せる時だけ、本当の待ちで次の格子の拍へもう一度頭出しします
@@ -8098,7 +8391,7 @@ function verifySyncResume(resume,issuedAtMs,seekToSec,lateMs){
 
         }
 
-        // 【v322】それ以外は、頭出しせずに速さで寄せてから音を出します(冒頭の【流れ】⑤)
+        // 【v322】それ以外は、頭出しせずに速さで寄せてから音を出します(冒頭の【流れ】⑤。v323 から小さいずれも)
         chaseSyncResume(resume,errMs);
 
     };
@@ -8169,6 +8462,7 @@ function verifySyncResume(resume,issuedAtMs,seekToSec,lateMs){
  *       → 本来の速さに戻して、音量を上げる(raiseSyncResume)
  *     ・SYNC_RESUME_CHASE_MAX_MS たっても入らない → 本来の速さに戻して、そのまま音量を上げる
  *     ・繋ぐ位置まで SYNC_RESUME_CHASE_ROOM_SEC 秒ない → 寄せずに、そのまま音量を上げる
+ *       (v323)繋ぐ位置を過ぎてから止めた時・🎬頭出し接続の時は、曲の終わりまでで数える(約束の limitSec)
  *     ・寄せている間に曲が替わった(次の曲へ繋がった など)→ 約束を取りやめて音量を戻す
  *       (主役のデッキが替わると、ここでは音量を上げる相手がいなくなり、音量0のまま残るため)
  *     ・寄せている間にまた止められた → 何もしない('pause' の側の handleSyncPause が、
@@ -8195,15 +8489,17 @@ function chaseSyncResume(resume,verifiedErrMs){
     /*
     繋ぐ位置まで何秒あるか(実秒)。今「居るべき位置」から数えます。
     (v277)繋ぐ位置は getConnectAtSec で(×½・×¼ は endTS より手前)
+    (v323)繋ぐ位置は、合わせる拍を決めた時(decideSyncResumeTarget)の limitSec を使います。
+    繋ぐ位置を過ぎてから止めた時・🎬頭出し接続の時は、曲の終わりです。
     */
     const expectedNowSec = resume.targetSec + (performance.now() - resume.wPerfMs) / 1000 * rate;
 
-    const roomSec = (getConnectAtSec(resume.track) - expectedNowSec) / rate;
+    const roomSec = (resume.limitSec - expectedNowSec) / rate;
 
     // 「!(a >= b)」は、roomSec が計算できなかった(NaN)時も「足りない」側に入れるための書き方です
     if(!(roomSec >= SYNC_RESUME_CHASE_ROOM_SEC)){
 
-        resume.checks.push("繋ぐ位置まで " + (isFinite(roomSec) ? roomSec.toFixed(1) : "?") + "秒しかないので、寄せずに音を出します");
+        resume.checks.push("繋ぐ位置(または曲の終わり)まで " + (isFinite(roomSec) ? roomSec.toFixed(1) : "?") + "秒しかないので、寄せずに音を出します");
 
         raiseSyncResume(resume,verifiedErrMs);
 
@@ -8386,7 +8682,10 @@ function raiseSyncResume(resume,errMs){
 
     syncResume = null;
 
-    // 【開発用調査ログ】(v241。v242 で確かめた結果を足した)▶ から音が出るまでの時間と、揃い方を実機で確かめるため
+    /*
+    【開発用調査ログ】(v241。v242 で確かめた結果を足した)▶ から音が出るまでの時間と、揃い方を実機で確かめるため
+    (v323)合わせる拍をふつうと違う決め方にした時は、その説明(resume.note)も出します
+    */
     console.log(
         "同期モード : 再開 → みんなの拍に合わせ直しました",
         ": ▶ から音が出るまで " + Math.round(raisedAtMs - resume.playAtMs) + "ms",
@@ -8394,6 +8693,7 @@ function raiseSyncResume(resume,errMs){
         "/ 確かめたずれ " + (errMs === null ? "測れず" : formatSyncSignedMs(errMs)),
         "/ 頭出し " + resume.seekCount + "回 : " + resume.checks.join(" → "),
         "/ 最初の頭出しの待ちは" + (resume.firstLagMeasured ? "測った値" : "予備の値"),
+        (resume.note ? "/ " + resume.note + " " : "") +
         "/ 位置 " + resume.pausedSec.toFixed(2) + "秒で止めて、" + resume.targetSec.toFixed(2) + "秒の拍から",
         "/ 時計の点検 " + formatSyncSignedMs(getSyncAnchorDriftMs()),
         (connecting ? "/ 繋ぐ準備をやり直します" : "")
