@@ -1,34 +1,42 @@
 /*
 ======================================================================
- 【開発用・調査専用】debug-log.js ── 画面ロック中に音楽が止まる
- 不具合を調査するための一時的なログ記録
+ 【開発用・調査専用】debug-log.js ── 🐛 のログの記録係
 
 ----------------------------------------------------------------------
 
 【このファイルの役割】
 
- 竹弘の報告(2026-08-22): スマホの電源ボタンを1回押して画面ロック
- (時計やカレンダーが出る節電状態)にすると、曲が何曲か鳴った後に
- 完全に止まる。これまでに試した対策(Media Session API・alertの撤去・
- バッテリー制限の変更)はどれも効果が無かった。
+ ブラウザ・スマホの側で起きたこと(画面が消えた・凍結された・音の出口が止まった)と、
+ 同期モードの実測(みんなの拍とのずれ)を、🐛 のログに書きます。再生には何も影響しません。
 
- このアプリには既にc014.html末尾に「開発用デバッグログパネル」
- (console.log/console.errorを横取りして画面に表示する仕組み、左上の
- 🐛アイコン)があるので、**そのパネルの中身を増やすだけ**にする。
+ 自前の画面は持ちません。console.log に書けば、c014.html の末尾の「開発用デバッグログパネル」
+ (左上の 🐛)が横取りして表示します。**どの行を出すかは、あちらの表(LOG_ALWAYS・LOG_MODES)で決まります。**
+ ここで新しい行を書いても、表に合わなければ 🐛 には出ません。
 
- 【v130の失敗、v131で作り直した経緯】
- 最初は自分専用の別パネルを新設したが、既存パネルとHTMLのID
- (id="debug-log-panel")が重複し、画面が壊れてしまった(竹弘の報告)。
- 既存のパネルがすでに console.log を横取りして表示してくれるので、
- このファイルは logDebugEvent() から console.log を呼ぶだけの
- 薄い作りに直した。新しい画面は増やさない。
+ 始まりは2026-08-22 の「画面ロック中に音楽が止まる」件の調査(v130〜v133。今は直っている)。
+ その後、音の出口の調べ(v313〜v318)が加わり、v328 で作り直しました。
+
+----------------------------------------------------------------------
+
+【v328 で作り直した形(竹弘の要望 2026-12-17「試験に必要な物だけ」「監視中の物も欲張らず」)】
+
+ v327 までは、10秒ごとに長い1行(心拍。約310字)を書いていて、ログ全体の 52〜66% を占めていました。
+ ほとんどが「いつもと同じ」の行で、解析に使うのはそのうちの数行だけでした。
+
+     10秒ごとに様子を見る(watchDebugPulse)のは同じ。ただし **おかしい時だけ1行**:
+         ⚠️ アプリが約◯秒 動いていませんでした   … 画面が見えているのに、見張りが遅れた
+         ⚠️ 画面が描き直されていません           … JS は動いているのに画面が止まっている(XPERIA がたまに固まる件)
+         ⚠️ 曲が進んでいません                   … 鳴っているはずなのに、曲の位置が進まない
+         音の出口の遅れが変わりました            … Bluetooth の道が開き直された時など(S26 の 456 → 200ms)
+     5分に1回と、🐛 を開いた時に「様子」を1行(logDebugNow。曲の位置・音の出口・メモリ)
+     同期モードで走っている間は、止めるたびに「★実測」を1行(下の「区間の実測」)
+
+ あわせて、ログを localStorage(端末に残る小さな帳面)へ写すのをやめました。1行ごとに、直近300行を全部
+ 読み出して書き直していた(約9万字)のに、それを見る画面が無かったためです。
 
 ----------------------------------------------------------------------
 
 【何を記録しているか】
-
- 竹弘が何も操作していないのに音楽が止まるので、アプリ自身のコード
- より「ブラウザ/OSが裏で何をしたか」を疑っている。そこで、
 
    ・visibilitychange … 画面が見えなくなった/見えるようになった瞬間
    ・pagehide / pageshow … ページが裏に回った/戻ってきた瞬間
@@ -37,30 +45,23 @@
       意図的に止めた」ことの動かぬ証拠になる)
    ・audio要素の play/pause/ended/stalled/waiting/suspend/abort/error
      (v199から、デッキA・Bの**両方**を記録。下のコメント参照)
-
- を記録する。あわせて js/player.js と js/queue.js にも、この
- logDebugEvent() を呼ぶ行を数か所だけ足してある(権限確認・
- play()呼び出しの前後など)。
-
- localStorageにも同じ内容を残しているのは保険です。万が一ページが
- 完全に再読み込みされて既存パネルの表示が消えてしまっても、
- 「止まる直前に何が起きていたか」の記録自体は端末に残ります。
+   ・js/player.js・js/queue.js・js/media-session.js・js/keep-awake.js からの logDebugEvent()
+   (どれも書いてはいるが、v328 からは 🐛 の表に合う行だけが見える。ほかの行は Chrome の開発者ツールに出る)
 
 ----------------------------------------------------------------------
 
 【★本番リリース前に必ず削除すること★】
 
- これは調査専用の一時的な機能です。原因が判明したら、次のすべてを
- 削除してください(CLAUDE.mdの「本番リリース前に削除するもの」に
- 登録済み)。
+ これは調査専用の一時的な機能です。次のすべてを削除してください
+ (CLAUDE.mdの「本番リリース前に削除するもの」に登録済み)。
 
    ・このファイル(js/debug-log.js)
    ・c014.html内の対応するscriptタグ
    ・sw.jsのASSETSへの登録
    ・js/player.js・js/queue.jsに足した logDebugEvent(...) の行
 
- ※ console.log/console.errorを横取りする既存の「開発用デバッグログ
-   パネル」自体は、このファイルより前からある別物なので触らないこと。
+ ※ console.log/console.errorを横取りする「開発用デバッグログパネル」自体は、
+   このファイルより前からある別物です(あちらも本番前に消す)。
 ======================================================================
 */
 
@@ -69,77 +70,28 @@
 // ログを書き残す
 // ==========================================================
 
-const DEBUG_LOG_KEY = "norirun_debug_log";
-
-// 増えすぎてlocalStorageを圧迫しないよう、直近300行だけ残します
-const DEBUG_LOG_MAX = 300;
-
 /**
  * 出来事を記録します。
  *
- * 既存の「開発用デバッグログパネル」がconsole.logを横取りして
- * 画面に表示してくれるので、ここではconsole.logを呼ぶだけです。
- * あわせてlocalStorageにも同じ内容を保険として残します。
+ * 「開発用デバッグログパネル」(c014.html の 🐛)が console.log を横取りして画面に表示してくれるので、
+ * ここでは console.log を呼ぶだけです。時刻はあちらが全部の行に付けます(v328)。
+ * 頭の「[調査]」は、Chrome の開発者ツールで見た時に記録係の行だと分かる印です(🐛 では外して出す)。
  *
- * js/player.js・js/queue.js からも呼ばれます。
+ * js/player.js・js/queue.js・js/media-session.js・js/keep-awake.js からも呼ばれます。
  *
  * @param {string} message - 記録したい内容
  */
 function logDebugEvent(message){
 
-    /*
-    時刻を付けています(v133で追加)。前回、既存パネル(console.log
-    横取り)にはタイムスタンプが出ず、イベントの前後関係を追うのに
-    苦労したための改善です。
-    */
-    const timestamp = formatDebugTimestamp();
-
-    console.log("[調査ログ " + timestamp + "] " + message);
-
-    try{
-
-        const stored = localStorage.getItem(DEBUG_LOG_KEY);
-        const lines = stored ? JSON.parse(stored) : [];
-
-        lines.push(timestamp + " | " + message);
-
-        // 古い行から間引きます(shiftは配列の先頭を1つ取り除く命令です)
-        while(lines.length > DEBUG_LOG_MAX){
-            lines.shift();
-        }
-
-        localStorage.setItem(DEBUG_LOG_KEY,JSON.stringify(lines));
-
-    }
-    catch(error){
-
-        // 記録自体の失敗で再生を止めては本末転倒なので、ここは黙って諦めます
-        console.error("デバッグログの記録に失敗 :",error.name,error.message);
-
-    }
+    console.log("[調査] " + message);
 
 }
 
-/**
- * 「時:分:秒.ミリ秒」の形で、今の時刻の文字列を返します。
- *
- * ミリ秒まで出しているのは、複数のイベントが起きた前後関係を
- * 細かく追うためです。
- */
-function formatDebugTimestamp(){
-
-    const now = new Date();
-
-    function pad(value,length){
-        return String(value).padStart(length || 2,"0");
-    }
-
-    return pad(now.getHours()) + ":" +
-           pad(now.getMinutes()) + ":" +
-           pad(now.getSeconds()) + "." +
-           pad(now.getMilliseconds(),3);
-
-}
+/*
+(v328)v327 まで使っていた帳面(直近300行の写し)を消して、場所を空けます。もう読み書きしません。
+この1行は、試験の端末が全部 v328 以上になったら消してよい。
+*/
+try{ localStorage.removeItem("norirun_debug_log"); }catch(error){ /* 帳面が使えない時は、何もしなくてよい */ }
 
 
 // ==========================================================
@@ -234,63 +186,6 @@ function getDebugDeckName(deck){
 
 }
 
-/**
- * そのデッキが今、音程維持(WSOLA)を回しているかを返します(v200)。
- *
- * ------------------------------------------------------------
- * 【何を見るためのものか】
- *
- * 音程維持(preservesPitch)は、再生速度を変えても声の高さを
- * 変えないための仕組みです。とても重い計算(WSOLA)なので、
- * **聞こえていない音のためには切る**ようにしてあります。
- *
- *     入 … 計算を回している(耳に届く音。正しい)
- *     切 … 計算を止めている(音量0で聞こえない音。軽い)
- *
- * v200で「接続が終わって音量0になった先行曲」も切るようにしました。
- * ここが狙いどおり動いているかを、心拍ログで見られるようにします。
- *
- * ------------------------------------------------------------
- * 【読み方 ―― 竹弘へ】
- *
- * 🕺ノリノリRunで曲が繋がった後、**裏デッキが「音程維持=切」に
- * なっていれば成功**です。接続の直後は先行曲もまだ聞こえているので
- * 「入」のままで、フェードが終わった数秒後に「切」へ変わります。
- *
- *     繋いだ直後      裏デッキB … 音程維持=入   ← まだ聞こえている
- *     8秒くらい後     裏デッキB … 音程維持=切   ← ★これが出れば成功
- *
- * ⚠️ 主役のデッキは**いつでも「入」**でなければいけません。
- *    主役が「切」になっていたら、その曲は声が甲高く(または低く)
- *    鳴っているはずです。その時はログを見せてください。
- *
- * ⚠️ メインメニューでは曲を繋がないので、裏デッキはずっと
- *    「入」のままです(何も載っていないデッキなので、これで正常)。
- *
- * @param  {HTMLAudioElement} deck - 調べたいデッキ
- * @return {string} "入" または "切"
- */
-function getDebugPitchState(deck){
-
-    /*
-    preservesPitch は、古いブラウザでは webkitPreservesPitch という
-    別の名前で用意されていました。どちらかが false なら「切」と
-    見なします(js/deck.js は両方に同じ値を入れています)。
-    */
-    const preserve = (deck.preservesPitch !== false)
-                  && (deck.webkitPreservesPitch !== false);
-
-    /*
-    (v313)新しい伸び縮み(v312。js/stretch.js)を使っている時は、どのデッキも音程維持を切り、
-    音の高さは部品が戻しています。その時は「切」ではなく「部品」と出します
-    (上の「主役が切なら甲高い」の心配は、部品を使っている間は当てはまらないため)。
-    */
-    if(!preserve && typeof isDeckStretchOn === "function" && isDeckStretchOn()){ return "部品"; }
-
-    return preserve ? "入" : "切";
-
-}
-
 [deckAudioA,deckAudioB].forEach(function(deck){
 
     ["play","pause","ended","stalled","waiting","suspend","abort","error"].forEach(function(eventName){
@@ -319,76 +214,568 @@ logDebugEvent("=== ページ読み込み ===");
 
 
 // ==========================================================
-// 定期的に再生状態を記録する(心拍ログ)
+// (v328)10秒ごとの見張り(おかしい時だけ1行)と、いまの様子(5分に1行)
 // ==========================================================
 /*
-竹弘の報告(2026-08-22):「ログだと最後の行で再生開始と出ているのに、
-実際は鳴っていない」
+v327 までの「心拍ログ」(10秒ごとに約310字)の置き換えです。理由は、このファイルの頭の【v328 で作り直した形】。
 
-これは重要な手がかりです。audioPlayer.play() は成功した(エラーが
-出ていない)のに、実際の音は出ていない、という状態を意味します。
-play/pause/endedなどの「変化した瞬間」のイベントだけでは、
-この食い違いを捉えられません。
+心拍の始まりは竹弘の報告(2026-08-22)「ログだと最後の行で再生開始と出ているのに、実際は鳴っていない」。
+play/pause などの「変わった瞬間」の知らせだけでは、この食い違いが分からないので、10秒ごとに様子を見ています。
+見るのは今も10秒ごと。書くのを、おかしい時だけにしました。
 
-そこで10秒おきに、今の状態をまるごと記録します。
+【XPERIA(SO-05K)がたまに固まる件(竹弘 2026-11-07・12-17)】
+固まった時、v263 の心拍は時間どおりに出ていた = JavaScript は動いていた。竹弘の調べでは、電源ボタンで
+画面を消して、つけ直すと戻ることがある(同じ機種で報告が多い。メモリ 4GB が小さいためらしい)。
+→ 「アプリが動いていない」のか「動いているのに、画面が描き直されていない」のかを見分けられるようにしました。
 
-    currentTime   … 今何秒目を再生していることになっているか。
-                    これが時間とともに進んでいれば「ブラウザの中では
-                    ちゃんと再生が進んでいる」ことになり、鳴らない原因は
-                    もっと下(OS側の音声出力)にあると分かります。
-                    逆に増えていなければ、再生そのものが止まっています。
-    paused        … 一時停止中かどうか
-    muted         … ミュート状態かどうか(意図せずミュートされていないか)
-    volume        … 音量(0になっていないか)
-    readyState    … データがどこまで読み込めているか(0〜4の数値)
-    networkState  … データの取得状況(0〜3の数値)
-    visibilityState … 画面がロック中かどうか(同時に見比べるため)
+    requestAnimationFrame は「次に画面を描き直す時に、この係を呼んで」と頼む命令です。画面が見えていれば
+    ふつう 1/60 秒で呼ばれます。10秒たっても呼ばれなければ、画面の描き直しが止まっています。
+
+⚠️ 画面を消している間・ほかのアプリを見ている間は、Chrome が見張りの間隔を延ばし、描き直しも止めるのが
+   ふつうなので、**前の回からずっと画面が見えていた時だけ**判断します(debugPulseHiddenSeen)。
 */
-setInterval(function(){
 
-    /*
-    v199で、**裏のデッキの様子**も同じ行の後ろに足しました。
+// 様子を見る間隔(ms)
+const DEBUG_PULSE_MS = 10000;
 
-    曲を繋いでいる最中は、2曲が同時に鳴っています。主役だけを見ていると
-    「交代した後の先行曲(=裏)が、最後まで鳴りきらずに止まって
-    いないか」が分かりません。
+// 見張りがこれより遅れたら「動いていなかった」とする(ms)
+const DEBUG_PULSE_LATE_MS = 3000;
 
-        paused=true になっている    … 裏で止まっている
-        currentTime が進んでいない  … 止まっている(または読み込み待ち)
+// 何回に1回、「様子」を1行書くか(10秒 × 30回 = 5分)
+const DEBUG_PULSE_REPORT_EVERY = 30;
 
-    getIdleDeck() は js/deck.js にある「主役ではない方を返す」関数です。
-    ⚠️ メインメニューでは交代が起きないので、裏はずっと
-       「paused=true / currentTime=0.00」のままです(これは正常)。
-    */
-    const idleDeck = getIdleDeck();
+// 音の出口の遅れ(outputLatency)がこれ以上変わったら1行書く(ms)。書いたら、次は最低1分あける
+const DEBUG_OUT_CHANGE_MS = 30;
+const DEBUG_OUT_CHANGE_GAP_MS = 60000;
 
-    logDebugEvent(
-        "心拍: デッキ" + getDebugDeckName(audioPlayer) +
-        " currentTime=" + audioPlayer.currentTime.toFixed(2) +
-        " paused=" + audioPlayer.paused +
-        " muted=" + audioPlayer.muted +
-        " volume=" + audioPlayer.volume +
-        " readyState=" + audioPlayer.readyState +
-        " networkState=" + audioPlayer.networkState +
-        " 音程維持=" + getDebugPitchState(audioPlayer) +
-        " visibility=" + document.visibilityState +
-        " / 裏デッキ" + getDebugDeckName(idleDeck) +
-        " currentTime=" + idleDeck.currentTime.toFixed(2) +
-        " paused=" + idleDeck.paused +
-        " 音程維持=" + getDebugPitchState(idleDeck) +
-        /*
-        v247:寝ずの番(レイヤー5。js/keep-awake.js)の様子も後ろに足します
-        (止めている間に、聞こえない曲が本当に進んでいるか・音の出口が起きているかを
-        見るため)。js/keep-awake.js が無い時は何も足しません。
-        */
-        (typeof describeKeepAwakeForLog === "function" ? " / " + describeKeepAwakeForLog() : "") +
-        /*
-        (v313)音の出口の様子(下の「音の出口のつまずき」の節)。音量回路がまだ無い時は何も足しません。
-        */
-        describeDebugAudioOutput()
+// 前の回の様子(null = まだ無い)。{ perfMs, deck, trackId, songSec, paused }
+let debugPulseLast = null;
+
+let debugPulseCount = 0;
+
+// 前の回から今までに、画面が隠れたことがあるか・曲が止まったことがあるか
+let debugPulseHiddenSeen = false;
+let debugPulsePauseSeen = false;
+
+// 頼んだ描き直しがまだ来ていないか。来ていない間は、頼んだ時刻(指の時計 ms)。null = 待っていない
+let debugDrawAskedMs = null;
+
+// 「描き直されていません」を書いたか(直った時に「戻りました」と書くため)
+let debugDrawStopLogged = false;
+
+// 最後に書いた、音の出口の遅れ(ms)と、その時刻
+let debugOutNotedMs = null;
+let debugOutLineAtMs = null;
+
+document.addEventListener("visibilitychange",function(){
+
+    if(document.visibilityState === "hidden"){ debugPulseHiddenSeen = true; }
+
+});
+
+[deckAudioA,deckAudioB].forEach(function(deck){
+
+    deck.addEventListener("pause",function(){ debugPulsePauseSeen = true; });
+
+});
+
+/**
+ * 10秒ごとに呼ばれ、おかしい所があれば1行ずつ書きます(v328)。
+ */
+function watchDebugPulse(){
+
+    const nowMs = performance.now();
+
+    const visible = (document.visibilityState === "visible");
+
+    const now = {
+        perfMs: nowMs,
+        deck: audioPlayer,
+        trackId: currentTrackId,
+        songSec: audioPlayer.currentTime,
+        paused: audioPlayer.paused
+    };
+
+    const last = debugPulseLast;
+
+    // ① アプリが動いていなかったか・② 画面が描き直されているか(ずっと画面が見えていた時だけ)
+    if(last && visible && !debugPulseHiddenSeen){
+
+        const lateMs = nowMs - last.perfMs - DEBUG_PULSE_MS;
+
+        if(lateMs > DEBUG_PULSE_LATE_MS){
+
+            logDebugEvent("⚠️ アプリが約 " + (lateMs / 1000).toFixed(1) + "秒 動いていませんでした(画面は見えていた)");
+
+        }
+
+        if(debugDrawAskedMs !== null && nowMs - debugDrawAskedMs > DEBUG_PULSE_MS - 1000 && !debugDrawStopLogged){
+
+            debugDrawStopLogged = true;
+
+            logDebugEvent("⚠️ 画面が描き直されていません(アプリは動いている = 画面だけが固まった形)/ " + describeDebugMemory());
+
+        }
+
+    }
+
+    // ③ 鳴っているはずの曲が進んでいるか(10秒の間に、止めた・曲が替わった時は見ない)
+    if(last && !last.paused && !now.paused && !debugPulsePauseSeen &&
+       last.deck === now.deck && last.trackId === now.trackId &&
+       Math.abs(now.songSec - last.songSec) < 0.5){
+
+        logDebugEvent("⚠️ 曲が進んでいません(" + now.songSec.toFixed(1) + "秒のまま)/ 画面 " + document.visibilityState);
+
+    }
+
+    watchDebugOutLatency(nowMs);
+
+    debugPulseLast = now;
+    debugPulseHiddenSeen = !visible;
+    debugPulsePauseSeen = false;
+
+    // 次の回までに描き直されるかを見るため、1回だけ頼んでおく(前に頼んだものがまだ来ていなければ、待ち続ける)
+    if(visible && debugDrawAskedMs === null){ askDebugDraw(nowMs); }
+
+    // 5分に1行。ただし、止まっていて画面も見えていない間は書かない(ポケットの中で行が増えないように)
+    debugPulseCount++;
+
+    if(debugPulseCount % DEBUG_PULSE_REPORT_EVERY === 0 && (visible || !now.paused)){ logDebugNow("5分ごと"); }
+
+}
+
+/**
+ * 「次に画面を描き直す時に知らせて」と頼みます(v328)。
+ *
+ * @param {number} askedMs - 頼んだ時刻(指の時計 ms)
+ */
+function askDebugDraw(askedMs){
+
+    debugDrawAskedMs = askedMs;
+
+    requestAnimationFrame(function(){
+
+        debugDrawAskedMs = null;
+
+        if(debugDrawStopLogged){
+
+            debugDrawStopLogged = false;
+
+            logDebugEvent("⚠️ 画面の描き直しが戻りました(約 " + Math.round((performance.now() - askedMs) / 1000) + "秒ぶり)");
+
+        }
+
+    });
+
+}
+
+/**
+ * 音の出口の遅れ(outputLatency。音の時計から耳までの見込み)が変わったら1行書きます(v328)。
+ *
+ * v323・v325・v326 の実機で、S26 が最初に止めた後に 456 → 200ms と変わっていた(Bluetooth の道が開き直された形)。
+ * 10秒ごとの心拍を見比べて見つけていたので、変わった時だけ書く形にしました。
+ *
+ * @param {number} nowMs - いまの指の時計(ms)
+ */
+function watchDebugOutLatency(nowMs){
+
+    if(typeof deckAudioCtx === "undefined" || !deckAudioCtx || deckAudioCtx.state !== "running"){ return; }
+
+    const outMs = Math.round(deckAudioCtx.outputLatency * 1000);
+
+    // 動き出したばかりの時は 0、読めない Chrome では NaN(数でない)になる。どちらも見ない
+    if(!(outMs > 0)){ return; }
+
+    if(debugOutNotedMs === null){ debugOutNotedMs = outMs; return; }
+
+    if(Math.abs(outMs - debugOutNotedMs) < DEBUG_OUT_CHANGE_MS){ return; }
+
+    if(debugOutLineAtMs !== null && nowMs - debugOutLineAtMs < DEBUG_OUT_CHANGE_GAP_MS){ return; }
+
+    logDebugEvent("音の出口の遅れが変わりました : " + debugOutNotedMs + " → " + outMs + "ms");
+
+    debugOutNotedMs = outMs;
+    debugOutLineAtMs = nowMs;
+
+}
+
+/**
+ * アプリが使っているメモリを文字にします(v328)。
+ *
+ *     JS 41MB
+ *
+ * performance.memory.usedJSHeapSize … JavaScript の物(曲の一覧・画面の部品の控えなど)が使っている量。
+ * ⚠️ これは**一部だけ**です。ほどいた曲の波形・画像・Chrome そのものの分は入りません(ページからは測れない)。
+ *    全体は、スマホの「設定 → アプリ → Chrome(またはノリRun)→ メモリ」で見ます。
+ *
+ * @return {string}
+ */
+function describeDebugMemory(){
+
+    const memory = performance.memory;
+
+    return "メモリ JS " + (memory ? Math.round(memory.usedJSHeapSize / 1048576) + "MB" : "?");
+
+}
+
+/**
+ * いまの様子を1行書きます(v328)。5分ごとと、🐛 を開いた時(c014.html)に呼ばれます。
+ *
+ *     様子(5分ごと) : デッキA 123.4秒 鳴っている / 画面 visible / 出口の止まり 0回(0ms)・… / つまずき 1回(101ms) /
+ *     ゆとり 大きめ(base 101ms・out 224ms) / メモリ JS 41MB
+ *
+ * @param {string} why - なぜ書いたか
+ */
+function logDebugNow(why){
+
+    const parts = [
+        "デッキ" + getDebugDeckName(audioPlayer) + " " + audioPlayer.currentTime.toFixed(1) + "秒 " +
+        (audioPlayer.paused ? "止まっている" : "鳴っている"),
+        "画面 " + document.visibilityState
+    ];
+
+    // 音の出口は、最初の曲を鳴らすまで無い
+    if(typeof deckAudioCtx !== "undefined" && deckAudioCtx){
+
+        const stats = readDebugPlaybackStats();
+
+        parts.push(describeDebugOutputTotals());
+
+        if(stats){ parts.push("つまずき " + stats.events + "回(" + Math.round(stats.durationSec * 1000) + "ms)"); }
+
+        parts.push(describeDebugOutputRoom());
+
+    }
+
+    parts.push(describeDebugMemory());
+
+    logDebugEvent("様子(" + why + ") : " + parts.join(" / "));
+
+}
+
+setInterval(watchDebugPulse,DEBUG_PULSE_MS);
+
+
+// ==========================================================
+// (v328)区間の実測:カチッと曲が、みんなの拍から実際に何ms ずれているか
+// ==========================================================
+/*
+【なぜ作ったか】
+v326・v327 の実機で、XPERIA だけが一時停止 → 再開の後に「タタン」となることがある(なる時と、ならない時がある)。
+ところが「再開位置の実測」(js/sync.js の measureSyncAlignment。曲の位置だけを、再開の直後に1.5秒ほど測る)は、
+ずれて聞こえた区間も、合って聞こえた区間も、同じ −17〜−27ms だった = **今までのログには違いが写っていなかった**。
+
+竹弘が聞き比べているのは、曲ではなくノリノリアシストの**カチッ**なので、カチッが鳴る時刻そのものを測ります。
+
+【のりの見立て(2026-12-17。まだ確かめていない)】
+js/metronome.js の scheduleMetronomeBeats は、カチッの時刻を「いまの音の時計(deckAudioCtx.currentTime)+ 次の拍まで」で
+決めます。音の時計は、Chrome が音を束で用意するたびに飛び飛びに進む(ゆとり 大きめなら約0.1秒ずつの「のこぎり」。
+CLAUDE.md「Chrome・Android の決まり」16)ので、読んだ瞬間によって最大0.1秒近く前後しうる。②・③・🎯 は「差のいちばん大きい値」を
+使ってならしているが、アシストはならしていない。
+
+    カチッの幅(最小〜最大)が広い・平均が区間ごとに変わる → アシストの時刻の決め方が原因
+    カチッも曲もどの区間も同じなのに、耳ではずれる       → 音の出口から先(Chrome が申告しない遅れ)が原因
+
+【測り方】(約0.24秒ごとの tickDebugClockWatch から呼ばれる)
+  みんなの拍の瞬間 = 基準(syncAnchorPerfMs)+ 1拍 × 整数
+  カチッが耳に届く瞬間 = カチッの予約(音の時計)を指の時計に直した時刻 + ② で測った遅れ(syncState.latencyMs)
+      音の時計 → 指の時計 は、前後 DEBUG_SEG_WINDOW_SEC 秒で測った差のいちばん大きい値で直す(②・③・🎯 と同じ物差し)
+  曲の拍が耳に届く瞬間 = いまの曲の位置から求めた直前の拍 + 伸び縮みの部品の遅れ + ② で測った遅れ
+  ずれ = みんなの拍の瞬間 − 届く瞬間(1拍の半分より近い方で比べる)。**プラスは早い・マイナスは遅い**(今までのログと同じ向き)
+
+【いつ書くか】
+  曲が止まった・合わせ直しに入った・同期モードを終えた時に、その区間を1行。長く走り続けている時は2分ごとに1行。
+  区間の番号は、同期スタートで 1 から(竹弘が試験の時に書く「停止回数」の表と並べられる)。
+
+      ★実測 区間3(0:32) : カチッ 78回 平均 -35ms(-88〜+4) / 曲 平均 -18ms(-27〜-9) / 出口の遅れ 216〜224ms / 時計の揺れ 96ms
+
+⚠️ 読むだけです。カチッの予約(metronomeScheduled)には、数えた印(debugSeen)を付けるほかは触りません。
+⚠️ 原因が分かって直したら、この節と tickDebugClockWatch の中の tickDebugSegment の2行を消してよい。
+*/
+
+/*
+カチッの時刻を指の時計に直す時、前後何秒の測った値を使うか。
+音の時計は0.1秒ずつの「のこぎり」なので、約0.24秒おきに読むと、山の頂上に当たる回は多くありません。
+試験(sandbox/test-debug-log-v328.html)では、前後3秒だと頂上を拾い損ねて最大 −20ms ずれて出ました。
+8秒なら数ms に収まります。長くしすぎると、途中で音の出口が止まった時(⚠️ の行が出る)に、前の時計が混ざります。
+⚠️ 10秒より短い区間では、測った数が足りないので、カチッの平均が 5〜15ms くらい遅い側に出ることがあります
+*/
+const DEBUG_SEG_WINDOW_SEC = 8;
+
+// 走り続けている時に、何msごとに1行書くか
+const DEBUG_SEG_REPORT_MS = 120000;
+
+// いまの区間(null = 走っていない・止まっている・合わせ直している)と、区間の番号
+let debugSegment = null;
+let debugSegmentNo = 0;
+
+/**
+ * 区間の入れ物を作ります(v328)。
+ *
+ * @param  {number} nowMs - 区間の始まり(指の時計 ms)
+ * @return {Object}
+ *     startMs / reportedMs … 区間の始まり / 前の行を書いた所(長い区間の2行目からは、そこからの分を書く)
+ *     samples   … 測った「音の時計 − 指の時計」 [{ ctxSec, offsetSec }](カチッの時刻を直すのに使う)
+ *     waiting   … 予約されていて、まだ鳴っていないカチッ
+ *     rung      … 鳴ったカチッの時刻(音の時計の秒)で、まだずれを求めていないもの
+ *     clickErrs / songErrs … 求めたずれ(ms。プラスは早い)
+ *     outMinMs / outMaxMs  … 音の出口の遅れ(outputLatency)の幅
+ */
+function createDebugSegment(nowMs){
+
+    return {
+        startMs: nowMs,
+        reportedMs: nowMs,
+        samples: [],
+        waiting: [],
+        rung: [],
+        clickErrs: [],
+        songErrs: [],
+        outMinMs: Infinity,
+        outMaxMs: -Infinity
+    };
+
+}
+
+/**
+ * いま「みんなの拍に合わせて走っている最中」かどうか(v328)。
+ *
+ * 名前を typeof で確かめるのは、js/sync.js などを読まない検証ページでも止まらないためです。
+ */
+function isDebugSegmentLive(){
+
+    if(typeof syncState === "undefined" || !syncState.running || syncState.latencyMs === null){ return false; }
+
+    if(syncAnchorPerfMs === null || !isNoriRunMode || audioPlayer.paused){ return false; }
+
+    // 止めている間・合わせ直している間・スタートの準備中(js/sync.js の isSyncWarmingUp)
+    return !isSyncWarmingUp();
+
+}
+
+/**
+ * 約0.24秒ごとに呼ばれ、区間の始まりと終わりを見分けて、ずれを測ります(v328)。
+ *
+ * @param {number}      perfMs    - いまの指の時計(ms)
+ * @param {number|null} offsetSec - 音の時計 − 指の時計(秒)。音の出口が休んでいる時は null
+ */
+function tickDebugSegment(perfMs,offsetSec){
+
+    if(offsetSec === null || !isDebugSegmentLive()){
+
+        if(debugSegment){ finishDebugSegment(perfMs); }
+
+        // 同期モードを終えたら、次のスタートはまた区間1から
+        if(typeof syncState === "undefined" || !syncState.running){ debugSegmentNo = 0; }
+
+        return;
+
+    }
+
+    if(!debugSegment){
+
+        debugSegmentNo++;
+        debugSegment = createDebugSegment(perfMs);
+
+    }
+
+    const seg = debugSegment;
+
+    const ctxNowSec = perfMs / 1000 + offsetSec;
+
+    // 音の時計 − 指の時計。古いものは捨てる(カチッの前後に使う分だけ残す)
+    seg.samples.push({ ctxSec: ctxNowSec, offsetSec: offsetSec });
+
+    while(seg.samples[0].ctxSec < ctxNowSec - DEBUG_SEG_WINDOW_SEC * 3){ seg.samples.shift(); }
+
+    const outMs = deckAudioCtx.outputLatency * 1000;
+
+    if(outMs > 0){
+        seg.outMinMs = Math.min(seg.outMinMs,outMs);
+        seg.outMaxMs = Math.max(seg.outMaxMs,outMs);
+    }
+
+    noteDebugSongError(seg);
+    collectDebugClicks(seg,ctxNowSec);
+
+    // 鳴ってから DEBUG_SEG_WINDOW_SEC たったカチッ(前後の測った値がそろったもの)のずれを求める
+    seg.rung = seg.rung.filter(function(atSec){
+
+        if(ctxNowSec - atSec < DEBUG_SEG_WINDOW_SEC){ return true; }
+
+        noteDebugClickError(seg,atSec);
+
+        return false;
+
+    });
+
+    if(perfMs - seg.reportedMs >= DEBUG_SEG_REPORT_MS){
+
+        reportDebugSegment(seg,perfMs,"・つづく");
+
+        seg.reportedMs = perfMs;
+        seg.clickErrs = [];
+        seg.songErrs = [];
+
+    }
+
+}
+
+/**
+ * 予約されたカチッ(js/metronome.js の metronomeScheduled)から、鳴ったものを拾います(v328)。
+ *
+ * カチッは2秒先まで予約され、鳴り終わると一覧から消えます。取り消された時も消えます。
+ * まだ鳴る時刻になっていないのに一覧から消えていたら、取り消されたとみなして捨てます。
+ */
+function collectDebugClicks(seg,ctxNowSec){
+
+    if(typeof metronomeScheduled === "undefined"){ return; }
+
+    metronomeScheduled.forEach(function(entry){
+
+        if(entry.debugSeen){ return; }
+
+        entry.debugSeen = true;
+        seg.waiting.push(entry);
+
+    });
+
+    seg.waiting = seg.waiting.filter(function(entry){
+
+        // まだ鳴っていない:一覧に残っていれば待ち続ける
+        if(entry.atCtxSec > ctxNowSec){ return metronomeScheduled.indexOf(entry) >= 0; }
+
+        seg.rung.push(entry.atCtxSec);
+
+        return false;
+
+    });
+
+}
+
+/**
+ * みんなの拍からのずれを返します(v328。ms。プラスは早い・マイナスは遅い)。
+ *
+ * @param {number} soundPerfMs - このスマホが音を送り出した時刻(指の時計 ms。② の遅れを足す前)
+ */
+function getDebugGroupErrorMs(soundPerfMs){
+
+    const beatMs = getBeatSec() * 1000;
+
+    const lateMs = soundPerfMs + syncState.latencyMs - syncAnchorPerfMs;
+
+    // いちばん近い拍との差(−半拍〜+半拍)。Math.round は「いちばん近い整数」= いちばん近い拍の番号
+    return -(lateMs - beatMs * Math.round(lateMs / beatMs));
+
+}
+
+/** 鳴ったカチッ1つの、みんなの拍からのずれを求めて控えます(v328) */
+function noteDebugClickError(seg,atSec){
+
+    let offsetMaxSec = -Infinity;
+
+    seg.samples.forEach(function(sample){
+
+        if(Math.abs(sample.ctxSec - atSec) <= DEBUG_SEG_WINDOW_SEC && sample.offsetSec > offsetMaxSec){
+
+            offsetMaxSec = sample.offsetSec;
+
+        }
+
+    });
+
+    if(offsetMaxSec === -Infinity){ return; }
+
+    seg.clickErrs.push(getDebugGroupErrorMs((atSec - offsetMaxSec) * 1000));
+
+}
+
+/** いまの曲の位置の、みんなの拍からのずれを求めて控えます(v328) */
+function noteDebugSongError(seg){
+
+    const track = libraryMap[currentTrackId];
+
+    if(!track){ return; }
+
+    const beat0Sec = getBeat0AtSec(track);
+    const rate = getTrackRate(track);
+
+    const songSec = audioPlayer.currentTime;
+    const perfMs = performance.now();
+
+    if(!isFinite(beat0Sec) || !(rate > 0)){ return; }
+
+    // 0拍目からの時間(実時間 ms)。1拍で割った余りが「直前の拍からの時間」なので、0拍目の瞬間に戻しても同じ
+    const sinceBeat0Ms = (songSec - beat0Sec) / rate * 1000;
+
+    const stretchMs = (typeof getDeckStretchLatencySec === "function") ? getDeckStretchLatencySec() * 1000 : 0;
+
+    seg.songErrs.push(getDebugGroupErrorMs(perfMs - sinceBeat0Ms + stretchMs));
+
+}
+
+/** 区間が終わった時に、残りのカチッのずれを求めて1行書きます(v328) */
+function finishDebugSegment(nowMs){
+
+    const seg = debugSegment;
+
+    debugSegment = null;
+
+    seg.rung.forEach(function(atSec){ noteDebugClickError(seg,atSec); });
+
+    reportDebugSegment(seg,nowMs,"");
+
+}
+
+/**
+ * 区間の1行を書きます(v328)。
+ *
+ * @param {Object} seg   - 区間の入れ物
+ * @param {number} nowMs - いまの指の時計(ms)
+ * @param {string} note  - 区間がまだ続いている時の印(「・つづく」)。終わった時は ""
+ */
+function reportDebugSegment(seg,nowMs,note){
+
+    // 一瞬だけの区間(スタートの直後に止めたなど)は書かない
+    if(seg.songErrs.length < 4){ return; }
+
+    // 区間の始まりからの時間「0:32」。2行目からは「2:00〜2:32」
+    const clock = function(ms){
+
+        const sec = Math.round((ms - seg.startMs) / 1000);
+
+        return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2,"0");
+
+    };
+
+    const spanText = (seg.reportedMs > seg.startMs ? clock(seg.reportedMs) + "〜" : "") + clock(nowMs);
+
+    const offsets = seg.samples.map(function(sample){ return sample.offsetSec; });
+    const wobbleMs = (Math.max.apply(null,offsets) - Math.min.apply(null,offsets)) * 1000;
+
+    console.log(
+        "★実測 区間" + debugSegmentNo + "(" + spanText + note + ")" +
+        " : カチッ " + describeDebugErrors(seg.clickErrs) +
+        " / 曲 " + describeDebugErrors(seg.songErrs) +
+        " / 出口の遅れ " + (seg.outMaxMs > 0 ? Math.round(seg.outMinMs) + "〜" + Math.round(seg.outMaxMs) + "ms" : "?") +
+        " / 時計の揺れ " + Math.round(wobbleMs) + "ms"
     );
 
-},10000);
+}
+
+/** ずれの一覧を「78回 平均 -35ms(-88〜+4)」の形にします(v328) */
+function describeDebugErrors(errors){
+
+    if(errors.length === 0){ return "なし"; }
+
+    const signed = function(ms){ return (Math.round(ms) >= 0 ? "+" : "") + Math.round(ms); };
+
+    const mean = errors.reduce(function(sum,e){ return sum + e; },0) / errors.length;
+
+    return errors.length + "回 平均 " + signed(mean) + "ms(" +
+           signed(Math.min.apply(null,errors)) + "〜" + signed(Math.max.apply(null,errors)) + ")";
+
+}
 
 
 // ==========================================================
@@ -416,8 +803,9 @@ v311 までの Chrome の音程維持は、<audio> ごとの別の係で計算�
 【何を記録するか】
 Chrome 156 からの AudioContext.playbackStats(音の出口が音を受け取れなかった回数と長さ)を
 1秒おきに見て、増えた時だけ1行出します。その時に聞こえている曲の数(= 計算している部品の数)と、
-画面が見えているかを一緒に書きます。心拍の行の後ろにも、合計と「音の時計」(10秒の間に
-AudioContext の時計が何秒進んだか。つまずいた後に取り戻そうとすると、ずれが出る)を足します。
+画面が見えているかを一緒に書きます。合計は「様子」の行(logDebugNow)にも出ます。
+(v327 までは心拍の行に「音の時計」〔10秒の間に AudioContext の時計が何秒進んだか〕も出していた。
+ v318 の止まりの見張りが同じことをもっと細かく見ているので、v328 で心拍と一緒に外した)
 
     ⚠️ 音の出口がつまずきました : +3回・+42ms(合計 5回・61ms)/ 画面 hidden / 聞こえている曲 2(…)
 
@@ -430,9 +818,6 @@ let debugUnderrunLast = null;
 
 // 「この Chrome では数えられません」を1回だけ出すための印
 let debugPlaybackStatsMissingLogged = false;
-
-// 前の心拍の時点の、AudioContext の時計と指の時計(performance.now)
-let debugHeartbeatClock = null;
 
 /**
  * 音の出口のつまずきの合計を読みます(v313)。
@@ -485,46 +870,6 @@ function describeDebugAudibleDecks(){
 }
 
 /**
- * 心拍の行の後ろに足す、音の出口の様子(v313)。
- *
- *     / 音の時計 10.00秒(指の時計 10.00秒)/ つまずき 合計 5回(61ms)
- *
- * @return {string} 音量回路がまだ無い時は ""
- */
-function describeDebugAudioOutput(){
-
-    if(typeof deckAudioCtx === "undefined" || !deckAudioCtx){ return ""; }
-
-    const now  = { ctxSec: deckAudioCtx.currentTime, perfMs: performance.now() };
-    const last = debugHeartbeatClock;
-
-    debugHeartbeatClock = now;
-
-    let text = "";
-
-    // 前の心拍からの、AudioContext の時計と指の時計の進み方。ふつうは同じ(10.00秒 と 10.00秒)
-    if(last){
-        text += " / 音の時計 " + (now.ctxSec - last.ctxSec).toFixed(2) + "秒" +
-                "(指の時計 " + ((now.perfMs - last.perfMs) / 1000).toFixed(2) + "秒)";
-    }
-
-    const stats = readDebugPlaybackStats();
-
-    if(stats){
-        text += " / つまずき 合計 " + stats.events + "回(" + Math.round(stats.durationSec * 1000) + "ms)";
-    }
-
-    // (v316)音の出口の止まり・進みすぎの合計(ページを開いてから。見張りの節の describeDebugOutputTotals)
-    text += " / " + describeDebugOutputTotals();
-
-    // (v314)音の出口のゆとり(🐛 のスイッチ)と、Chrome が実際に用意している量
-    text += " / " + describeDebugOutputRoom();
-
-    return text;
-
-}
-
-/**
  * 音の出口のゆとりを文字にします(v314)。
  *
  *     ゆとり ふつう(base 10ms・out 43ms)
@@ -573,7 +918,7 @@ v314 は1秒おきに、音の時計(AudioContext.currentTime)と指の時計(pe
      そのため比べる基準は固定にせず、小さな動きには少しずつ付いていきます(DEBUG_OUTPUT_FOLLOW)。
      止まりが1秒の見張りの境目をまたいで2つに分かれても、基準がすぐには動かないので、合わせた大きさで拾えます。
   ⚠️ ログを増やさない(竹弘「他の試験がしにくくなるのが怖いです」):1行出したら、次の1分(DEBUG_OUTPUT_LINE_GAP_MS)は
-     数えるだけにして、1分たったら「この1分のまとめ」を1行。乱れが続いても1分に1行まで。合計は心拍の行の後ろに足す(行は増えない)。
+     数えるだけにして、1分たったら「この1分のまとめ」を1行。乱れが続いても1分に1行まで。合計は「様子」の行に足す(v327 までは心拍の行)。
   ⚠️ 音の出口を休ませている間(竹弘が止めた時など。state が "running" でない)は見ません。起こした直後の2回
      (DEBUG_OUTPUT_SETTLE_POLLS)も、出口が落ち着くまで基準を取るだけにします(起こした時の揺れを、止まりと間違えないため)。
   ⚠️ スマホが深く眠って指の時計だけが止まる端末では「進みすぎ」と出ることがあります(「Chrome・Android の決まり」8)。
@@ -596,11 +941,11 @@ v314 は1秒おきに、音の時計(AudioContext.currentTime)と指の時計(pe
          いちばん上でなく3番目にするのは、Bluetooth が音をまとめて吸い込んだ時の飛び出た1回に引きずられないため)
       ③ 上の端が基準より 0.05秒 以上動き、**次の区切りでも戻らなかった時だけ**「本当に止まった/進みすぎた」として1行
          (DEBUG_CLOCK_CONFIRM_BLOCKS。2つの区切りの動きの平均も 0.05秒 以上。行に書く大きさもこの平均)。
-         すぐ戻ったものは揺れとして数えるだけ(心拍の行の後ろの「揺れ ◯回」)
+         すぐ戻ったものは揺れとして数えるだけ(「様子」の行の「揺れ ◯回」)
      本当に止まった時は、音の時計が止まった分だけ遅れたまま戻らない(XPERIA の 18:02 も、次の心拍からは正常)ので、
      戻らないことを確かめれば、揺れと見分けられます。
   ⚠️ 確かめるのに区切り2つ分かかるので、1行が出るのは止まってから 8〜24秒後です。だから行には、止まった時刻の
-     見込み(「18:02:13 ごろ」)と、見つけた時の画面・聞こえている曲を書きます。
+     見込み(「18:02:13 ごろ」)と、**止まった頃**の画面・聞こえている曲を書きます(v328。v327 までは見つけた時の様子だった)。
   ⚠️ 拾えるのは 0.1秒くらいより大きい止まり。0.06秒くらいだと、Bluetooth の不規則な出口では半分も拾えません
      (DEBUG_CLOCK_BLOCK_MS のコメント。誤報を出さないことを優先した)。
   ⚠️ 測る数が足りない区切り(画面を消して止めている間など、Chrome が見張りの間隔を間引いた時)は、判断に使いません。
@@ -654,7 +999,7 @@ const DEBUG_CLOCK_INVALID_RESET_MS = 60000;
 // 1行出したら、次に1行出すまで最低これだけあける(1分)。v316
 const DEBUG_OUTPUT_LINE_GAP_MS = 60000;
 
-// ページを開いてからの合計(心拍の行に出す)と、まだ書いていない分(1分のまとめに出す)。v316(揺れの数は v318)
+// ページを開いてからの合計(「様子」の行に出す)と、まだ書いていない分(1分のまとめに出す)。v316(揺れの数は v318)
 const debugOutputTotals  = { stallCount: 0, stallMs: 0, fastCount: 0, fastMs: 0, wobbleCount: 0 };
 let   debugOutputPending = { stallCount: 0, stallMs: 0, fastCount: 0, fastMs: 0 };
 
@@ -671,6 +1016,15 @@ let debugWatchedAudioCtx = null;
 (sandbox/test-output-watch-v318.html)。
 */
 let debugClockState = null;
+
+/*
+(v328)測った時の様子(画面・聞こえている曲・ゆとり)の控え [{ perfMs, text }]。
+止まりの1行が出るのは止まってから 8〜24秒後なので、その時の様子を書くと「画面を消していた間の止まり」なのに
+「画面 visible」と出ることがありました(v318 の実機)。止まった頃の様子を書くために、直前の DEBUG_MOMENT_KEEP_MS を控えます。
+*/
+let debugClockMoments = [];
+
+const DEBUG_MOMENT_KEEP_MS = 60000;
 
 /**
  * 見張りの入れ物を、まっさら(基準なし)で作ります(v318)。
@@ -754,7 +1108,7 @@ function addDebugClockSample(state,perfMs,offsetSec){
  * @param  {Array}  samples - この区切りで測った値
  * @return {Object|null}
  *     null                                   … ふつう(小さな動きなら基準を少し寄せた・基準を取っただけ)
- *     { type:"pending" }                     … 0.05秒 以上動いた。次の区切りで確かめる(呼ぶ側が、いまの画面などを pending.context に書く)
+ *     { type:"pending" }                     … 0.05秒 以上動いた。次の区切りで確かめる(呼ぶ側が、止まった頃の画面などを pending.context に書く)
  *     { type:"wobble" }                      … 確かめたら戻っていた(揺れ。数えるだけ)
  *     { type:"jump", jumpSec, atPerfMs, context } … 動いたまま戻らなかった(本物)。jumpSec(確かめた区切りの動きの平均)は
  *                                                マイナス = 止まり・プラス = 進みすぎ
@@ -916,14 +1270,14 @@ function formatDebugClockAt(perfMs){
 }
 
 /**
- * 止まり・進みすぎを1つ数え、書いてよければ1行出します(v316。v318 で、止まった時刻の見込みと、見つけた時の様子を足した)。
+ * 止まり・進みすぎを1つ数え、書いてよければ1行出します(v316。v318 で、止まった時刻の見込みと、その頃の様子を足した)。
  *
  * 前に1行出してから1分たっていなければ、まとめ用に数えるだけにします。
  *
  * @param {number} jumpSec - マイナス = 止まり・プラス = 進みすぎ(秒)
  * @param {number} nowMs   - いまの指の時計(ms)
  * @param {string} atText  - 止まった時刻の見込み(「18:02:13」)
- * @param {string} context - 見つけた時の画面・聞こえている曲・ゆとり
+ * @param {string} context - 止まった頃の画面・聞こえている曲・ゆとり
  */
 function recordDebugOutputJump(jumpSec,nowMs,atText,context){
 
@@ -994,6 +1348,9 @@ function tickDebugClockWatch(){
 
                 resetDebugClockState(debugClockState);
 
+                // (v328)音の出口が休んでいる = 止めている間。区間の実測も、ここで1つ閉じる
+                tickDebugSegment(performance.now(),null);
+
             }else{
 
                 // 2つの時計を続けて読む(間に何も挟まないので、同じ瞬間とみなせる)
@@ -1002,7 +1359,12 @@ function tickDebugClockWatch(){
 
                 const answer = addDebugClockSample(debugClockState,perfMs,offsetSec);
 
+                noteDebugMoment(perfMs);
+
                 if(answer){ handleDebugClockAnswer(answer,perfMs); }
+
+                // (v328)みんなの拍からのずれ(上の「区間の実測」の節)。測った2つの時計の差を、そのまま使い回す
+                tickDebugSegment(perfMs,offsetSec);
 
             }
 
@@ -1019,6 +1381,40 @@ function tickDebugClockWatch(){
 }
 
 /**
+ * いまの様子を控えます(v328。上の debugClockMoments)。約0.24秒おきに呼ばれます。
+ */
+function noteDebugMoment(perfMs){
+
+    debugClockMoments.push({
+        perfMs: perfMs,
+        text: " / 画面 " + document.visibilityState + " / " + describeDebugAudibleDecks() + " / " + describeDebugOutputRoom()
+    });
+
+    while(perfMs - debugClockMoments[0].perfMs > DEBUG_MOMENT_KEEP_MS){ debugClockMoments.shift(); }
+
+}
+
+/**
+ * その時刻に近い様子の文字を返します(v328)。控えが無ければ空の文字。
+ *
+ * @param  {number} perfMs - 止まった時刻の見込み(指の時計 ms)
+ * @return {string}
+ */
+function findDebugMomentText(perfMs){
+
+    let best = null;
+
+    debugClockMoments.forEach(function(moment){
+
+        if(best === null || Math.abs(moment.perfMs - perfMs) < Math.abs(best.perfMs - perfMs)){ best = moment; }
+
+    });
+
+    return best ? best.text : "";
+
+}
+
+/**
  * 区切りの判断を受けて、数えたり1行出したりします(v318)。
  *
  * @param {Object} answer - judgeDebugClockBlock の答え
@@ -1028,11 +1424,9 @@ function handleDebugClockAnswer(answer,nowMs){
 
     if(answer.type === "pending"){
 
-        // 見つけた時の様子を控えておく(1行が出るのは、次の区切りで確かめた後なので)
-        debugClockState.pending.context =
-            " / 画面 " + document.visibilityState +
-            " / " + describeDebugAudibleDecks() +
-            " / " + describeDebugOutputRoom();
+        // 止まった頃の様子を控えておく(1行が出るのは、次の区切りで確かめた後なので)。
+        // v327 までは「見つけた時」の様子だった(v328 で、上の控えから止まった頃のものを探す形に)
+        debugClockState.pending.context = findDebugMomentText(debugClockState.pending.atPerfMs);
 
         return;
 
@@ -1055,7 +1449,7 @@ function handleDebugClockAnswer(answer,nowMs){
 }
 
 /**
- * 心拍の行の後ろに足す、止まり・進みすぎの合計(v316。v318 で「揺れ」を足した)。
+ * 「様子」の行(logDebugNow)に足す、止まり・進みすぎの合計(v316。v318 で「揺れ」を足した)。
  *
  * 揺れ … 0.05秒 以上動いたが、次の区切りで戻っていたもの(行は出していない。多ければ、見張りの物差しが揺れている印)
  *
@@ -1110,7 +1504,7 @@ if(navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 
 1秒おきに、つまずきが増えていないかを見ます。
 
 setInterval の 1000 は「1秒ごと」。画面を消している間も、音を鳴らしているページの
-1秒おきの見張りは止められません(心拍の10秒おきが、画面を消しても出続けているのと同じ)。
+1秒おきの見張りは止められません(v327 までの心拍の10秒おきも、画面を消したまま出続けていた)。
 */
 setInterval(function(){
 
