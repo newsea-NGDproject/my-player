@@ -1,4 +1,4 @@
-const CACHE_NAME = 'norirun-v330';
+const CACHE_NAME = 'norirun-v331';
 
 const ASSETS = [
   'index.html',
@@ -45,6 +45,7 @@ const ASSETS = [
   'js/config.js',
   'js/deck.js',
   'js/opening.js',      // (v305)起動オープニング(c011.html から引っ越し)
+  'js/pointer-bridge.js', // (v331)Chrome が pointerdown を出さなくなった時に、touch の知らせから作って部品へ渡す
   'js/mp3-remux.js',    // (v290)mp3 を MP4 に詰め替える
   'js/stretch.js',      // (v312)新しい伸び縮みの部品を、デッキの音の通り道にはさむ係
   'js/db.js',

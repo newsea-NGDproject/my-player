@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v330)
+        ノリRun (v331)
         メインメニュー
 
     </title>
@@ -12211,7 +12211,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         /★接続の瞬間|^頭出し接続しました/,
         /visibilitychange|★ document/,              // 画面が消えた・ついた / 凍結・復帰
         /audio '(error|stalled)'/,
-        /🎧|音の出口の遅れが変わりました|^デッキの音量回路を作りました|^新しい伸び縮み : .*使わない/
+        /🎧|音の出口の遅れが変わりました|^デッキの音量回路を作りました|^新しい伸び縮み : .*使わない/,
+        /^指の知らせ : /                             // (v331)Chrome がまた pointerdown を出すようになった(始まりの行は ⚠️ で出る)
     ];
 
     const LOG_MODES = {
@@ -12238,6 +12239,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         },
 
         // 👀 見張り:① XPERIA がたまに固まる(⚠️ の行 = LOG_ALWAYS で出る)② 🐇・↕ だけが反応しなくなる(v292)
+        //    (v331)② は「Chrome が pointerdown を出さなくなる」形と分かり、js/pointer-bridge.js が代わりを作る。
+        //    始まった時の「⚠️ 指の知らせ : …」はどちらのモードでも出る。下の2つは、その前後の指の動きを見たい時のため残す
         watch: {
             label: "👀 ログ : 見張り",
             note: "見張り(固まる・🐇 と ↕・音の出口の止まり)",
@@ -13038,7 +13041,13 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
     const touchFootprints = [];
 
-    const touchCounts = { pointerdown:0, pointercancel:0, touchstart:0, click:0 };
+    /*
+    (v331)pointerup・touchend・touchcancel(指が離れた・打ち切られた知らせ)も数えます(足あとには入れない)。
+    「離れた知らせが届かない指があると、Chrome が pointerdown を出さなくなる」という見立て(js/pointer-bridge.js の頭)を
+    確かめるためです。made は js/pointer-bridge.js が作った pointerdown の数(本物とは別に数える。本物の数に混ぜると、
+    Chrome が出していないことが数で見えなくなる)。
+    */
+    const touchCounts = { pointerdown:0, pointercancel:0, touchstart:0, click:0, pointerup:0, touchend:0, touchcancel:0, made:0 };
 
     // 時刻を「19:30:01.234」の形に(何時何分何秒.ミリ秒)
     function formatTouchTime(date){
@@ -13082,7 +13091,14 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
         try{
 
-            if(touchCounts[event.type] !== undefined){ touchCounts[event.type]++; }
+            /*
+            (v331)js/pointer-bridge.js が作った pointer の知らせは、本物とは別に数えます(made)。
+            見分けは isTrusted(ブラウザが出した知らせなら true。プログラムが作った知らせは false)。
+            */
+            const made = (event.isTrusted === false) && /^pointer/.test(event.type);
+
+            if(made){ if(event.type === "pointerdown"){ touchCounts.made++; } }
+            else if(touchCounts[event.type] !== undefined){ touchCounts[event.type]++; }
 
             // 指の位置(touchstart は touches の1本目、それ以外は clientX / clientY)
             const point = (event.touches && event.touches[0]) ? event.touches[0] : event;
@@ -13091,7 +13107,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
                 formatTouchTime(new Date()) + " " + event.type +
                 " (x " + Math.round(point.clientX || 0) + "・y " + Math.round(point.clientY || 0) + ") → " +
                 describeTouchTarget(event.target) +
-                (event.pointerType ? " [" + event.pointerType + "]" : "")
+                (event.pointerType ? " [" + event.pointerType + "]" : "") +
+                (made ? " [橋渡しで作った]" : "")
             );
 
             // 古いものから捨てて、直前の TOUCH_FOOTPRINT_MAX 回だけ残します
@@ -13106,6 +13123,14 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
     ["pointerdown","pointercancel","touchstart","click"].forEach(function(type){
         window.addEventListener(type,recordTouchFootprint,{ capture:true, passive:true });
+    });
+
+    // (v331)離れた知らせは数えるだけ(足あとに入れると、直前16回がすぐ埋まるため)。作った pointerup は数えない
+    ["pointerup","touchend","touchcancel"].forEach(function(type){
+        window.addEventListener(type,function(event){
+            if(event.isTrusted === false && type === "pointerup"){ return; }
+            touchCounts[type]++;
+        },{ capture:true, passive:true });
     });
 
     // 足あとを🐛へ書き出します(🐛を開いた時)
@@ -13183,10 +13208,23 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
             parts.push("検索モード " + ((appEl && appEl.classList.contains("search-mode")) ? "はい" : "いいえ"));
 
+            /*
+            (v331)ふつうは pointerdown と touchstart がほぼ同じ数。5 以上少なければ ⚠️ を付けます
+            (試験のモードでも、この行が🐛に出る)。スクロールの最中に別の指が触れた時も Chrome は pointerdown を
+            出さない決まりなので、少しの差は起こりうる。
+            */
+            const missingDowns = touchCounts.touchstart - touchCounts.pointerdown;
+
             parts.push(
                 "これまでの知らせ pointerdown " + touchCounts.pointerdown + "・touchstart " + touchCounts.touchstart +
-                "・click " + touchCounts.click + "・pointercancel " + touchCounts.pointercancel
+                "・click " + touchCounts.click + "・pointercancel " + touchCounts.pointercancel +
+                "・pointerup " + touchCounts.pointerup + "・touchend " + touchCounts.touchend + "・touchcancel " + touchCounts.touchcancel +
+                "・橋渡しで作った pointerdown " + touchCounts.made +
+                (missingDowns >= 5 ? " ⚠️ pointerdown が touchstart より " + missingDowns + " 少ない" : "")
             );
+
+            // (v331)js/pointer-bridge.js の橋渡しの様子(そのファイルを先に消しても止まらないよう typeof で確かめる)
+            if(typeof describePointerBridge === "function"){ parts.push(describePointerBridge()); }
 
             return parts.join(" / ");
 
@@ -13310,6 +13348,12 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     使うのは <body> のいちばん上の #opening だけで、ほかの js のものは使わない(読み込み順に縛られない)。
 -->
 <script src="js/opening.js"></script>
+<!--
+    (v331)指の知らせの橋渡し。Chrome が「指が触れた瞬間」の知らせ(pointerdown)を出さなくなった時に、
+    touch の知らせから作って部品へ渡す(S20 で同期モードの定規・②の盤が効かなくなった件。くわしくは js/pointer-bridge.js の頭)。
+    window で受け取るだけで、ほかの js のものは使わないので、読み込む順番は問わない。指が触れる前に読み終わっていればよい。
+-->
+<script src="js/pointer-bridge.js"></script>
 <!--
     (v290)mp3 を MP4 に詰め替えて鳴らす道具(途中へ飛んでも拍がずれないように)。
     js/player.js・js/connect.js が、曲を載せる前に呼びます。読み込んだその場では何も呼ばないので、
