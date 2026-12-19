@@ -424,7 +424,8 @@ function describeDebugMemory(){
  * いまの様子を1行書きます(v328)。5分ごとと、🐛 を開いた時(c014.html)に呼ばれます。
  *
  *     様子(5分ごと) : デッキA 123.4秒 鳴っている / 画面 visible / 出口の止まり 0回(0ms)・… / つまずき 1回(101ms) /
- *     ゆとり 大きめ(base 101ms・out 224ms) / メモリ JS 41MB
+ *     ゆとり 大きめ(base 101ms・out 224ms) / Chrome の遅れ 275ms(直近 274・275・276)/ メモリ JS 41MB
+ *     (「Chrome の遅れ」は v332 から)
  *
  * @param {string} why - なぜ書いたか
  */
@@ -446,6 +447,9 @@ function logDebugNow(why){
         if(stats){ parts.push("つまずき " + stats.events + "回(" + Math.round(stats.durationSec * 1000) + "ms)"); }
 
         parts.push(describeDebugOutputRoom());
+
+        // (v332)いまの Chrome の遅れ(js/deck.js の 3-5)。同期モードの「Chrome の遅れの差」の元の値
+        if(typeof describeDeckChromeLatency === "function"){ parts.push("Chrome の遅れ " + describeDeckChromeLatency()); }
 
     }
 
@@ -482,7 +486,10 @@ CLAUDE.md「Chrome・Android の決まり」16)ので、読んだ瞬間によっ
   みんなの拍の瞬間 = 基準(syncAnchorPerfMs)+ 1拍 × 整数
   カチッが耳に届く瞬間 = カチッの予約(音の時計)を指の時計に直した時刻 + ② で測った遅れ(syncState.latencyMs)
       音の時計 → 指の時計 は、前後 DEBUG_SEG_WINDOW_SEC 秒で測った差のいちばん大きい値で直す(②・③・🎯 と同じ物差し)
-  曲の拍が耳に届く瞬間 = いまの曲の位置から求めた直前の拍 + 伸び縮みの部品の遅れ + ② で測った遅れ
+      (v332)+ ② を測った時と今の「Chrome の遅れ」の差(js/sync.js の getSyncChromeFix。いまの値)。
+      v331 までは足していなかったので、XPERIA の「隠れた約70ms」が入った・入らないの違いが ★実測 に写りませんでした
+      (v328 の「○の区間も△の区間も同じ値」)。v332 からは、走っている間に Chrome の遅れが変わった分も写ります
+  曲の拍が耳に届く瞬間 = いまの曲の位置から求めた直前の拍 + 伸び縮みの部品の遅れ + ② で測った遅れ(+ v332 の差)
   ずれ = みんなの拍の瞬間 − 届く瞬間(1拍の半分より近い方で比べる)。**プラスは早い・マイナスは遅い**(今までのログと同じ向き)
 
 【いつ書くか】
@@ -536,6 +543,12 @@ v328 の実機(2026-12-19)で分かったこと:XPERIA で止めて再開した�
 
 ⚠️ 読むだけです(resetLatency は数え直すだけで、音には何も影響しない)。原因が分かって直したら、この節の変数・関数と、
    tickDebugSegment・reportDebugSegment・watchDebugAudioContext の「(v329)」の行を消してよい。
+
+(v332)v329・v330 の実機で、Chrome の遅れに違いが写りました(合った区間 344ms・合わなかった区間 275ms)。
+v332 から js/sync.js がその差で自動で直すので、Chrome の遅れを2秒ごとに測る係は js/deck.js の 3-5 に移しました。
+★実測 の「Chrome の遅れ」は、その区切り(getDeckChromeLatencyLast)を区間の分だけ集めて書きます
+(v329〜v331 は、ここで区間の始まりに resetLatency していた。数え直しを2か所で呼ぶと、互いの平均を短く切ってしまうため、やめた)。
+行の後ろの「直し」は、その区間のスタート・再開で使った差です(js/sync.js の syncChromeFixApplied)。
 */
 
 /*
@@ -558,8 +571,13 @@ let debugOutputStart = null;
  *     clickErrs / songErrs … 求めたずれ(ms。プラスは早い)
  *     outMinMs / outMaxMs  … 音の出口の遅れ(outputLatency)の幅
  *     outAheadMs … (v329)getOutputTimestamp から求めた「音の時計 − 出口に出ている音の時計」(ms)の一覧
+ *     chromeWindows … (v332)この区間に入ってきた、Chrome の遅れの区切り(js/deck.js の getDeckChromeLatencyLast の形)
+ *     chromeLastNo  … (v332)最後に拾った区切りの番号(区間の始まりでは、その時いちばん新しい区切りの番号 = それより後だけ拾う)
  */
 function createDebugSegment(nowMs){
+
+    // typeof で確かめるのは、js/deck.js の古い版・検証ページでも止まらないためです
+    const last = (typeof getDeckChromeLatencyLast === "function") ? getDeckChromeLatencyLast() : null;
 
     return {
         startMs: nowMs,
@@ -571,8 +589,32 @@ function createDebugSegment(nowMs){
         songErrs: [],
         outMinMs: Infinity,
         outMaxMs: -Infinity,
-        outAheadMs: []
+        outAheadMs: [],
+        chromeWindows: [],
+        chromeLastNo: last ? last.no : 0
     };
+
+}
+
+/**
+ * Chrome の遅れの新しい区切りが来ていたら、区間に拾います(v332)。
+ *
+ * 区切りは2秒ごと・ここは約0.24秒ごとなので、ふつうは1回に1つまでです。画面を消して見回りが間引かれた時は、
+ * 間の区切りを拾い損ねることがあります(いちばん新しい区切りだけを拾う。記録だけなので、それで十分)。
+ *
+ * @param {Object} seg - 区間の入れ物
+ */
+function collectDebugChromeWindow(seg){
+
+    if(typeof getDeckChromeLatencyLast !== "function"){ return; }
+
+    const last = getDeckChromeLatencyLast();
+
+    if(!last || last.no <= seg.chromeLastNo){ return; }
+
+    seg.chromeLastNo = last.no;
+
+    seg.chromeWindows.push(last);
 
 }
 
@@ -616,12 +658,14 @@ function tickDebugSegment(perfMs,offsetSec){
         debugSegmentNo++;
         debugSegment = createDebugSegment(perfMs);
 
-        // (v329)Chrome の遅れを、この区間の分だけ数え直す
-        resetDebugPlaybackLatency();
+        // (v329〜v331 は、ここで Chrome の遅れを数え直していた。v332 から js/deck.js の区切りを集める = collectDebugChromeWindow)
 
     }
 
     const seg = debugSegment;
+
+    // (v332)Chrome の遅れの新しい区切り
+    collectDebugChromeWindow(seg);
 
     const ctxNowSec = perfMs / 1000 + offsetSec;
 
@@ -664,9 +708,9 @@ function tickDebugSegment(perfMs,offsetSec){
         seg.clickErrs = [];
         seg.songErrs = [];
 
-        // (v329)次の行は、次の2分の分だけ
+        // (v329)次の行は、次の2分の分だけ(v332 から Chrome の遅れも、区切りを集め直す)
         seg.outAheadMs = [];
-        resetDebugPlaybackLatency();
+        seg.chromeWindows = [];
 
     }
 
@@ -707,13 +751,19 @@ function collectDebugClicks(seg,ctxNowSec){
 /**
  * みんなの拍からのずれを返します(v328。ms。プラスは早い・マイナスは遅い)。
  *
+ * (v332)耳に届く瞬間に、② を測った時と今の「Chrome の遅れ」の差(いまの値)も足します(上の【測り方】)。
+ * 送り出しはその差だけ早めているので、直しが合っていれば 0 の近く・走っている間に変わったら、その分だけ写ります。
+ *
  * @param {number} soundPerfMs - このスマホが音を送り出した時刻(指の時計 ms。② の遅れを足す前)
  */
 function getDebugGroupErrorMs(soundPerfMs){
 
     const beatMs = getBeatSec() * 1000;
 
-    const lateMs = soundPerfMs + syncState.latencyMs - syncAnchorPerfMs;
+    // typeof で確かめるのは、js/sync.js の古い版・検証ページでも止まらないためです
+    const chromeFixMs = (typeof getSyncChromeFix === "function") ? getSyncChromeFix().fixMs : 0;
+
+    const lateMs = soundPerfMs + syncState.latencyMs + chromeFixMs - syncAnchorPerfMs;
 
     // いちばん近い拍との差(−半拍〜+半拍)。Math.round は「いちばん近い整数」= いちばん近い拍の番号
     return -(lateMs - beatMs * Math.round(lateMs / beatMs));
@@ -811,7 +861,9 @@ function reportDebugSegment(seg,nowMs,note){
         " / 出口の遅れ " + (seg.outMaxMs > 0 ? Math.round(seg.outMinMs) + "〜" + Math.round(seg.outMaxMs) + "ms" : "?") +
         " / 時計の揺れ " + Math.round(wobbleMs) + "ms" +
         // (v329)XPERIA の隠れた約0.1秒の調べ(上の節の説明)
-        " / Chrome の遅れ " + describeDebugPlaybackLatency() +
+        " / Chrome の遅れ " + describeDebugPlaybackLatency(seg) +
+        // (v332)この区間のスタート・再開で使った「Chrome の遅れの差」
+        " / " + describeDebugChromeFixApplied() +
         " / 出口まで " + describeDebugMedian(seg.outAheadMs) +
         " / " + describeDebugOutputStart()
         // (v330)v329 の「🔌 止めても休ませない」の印は、スイッチごと外した(同期スタート後はいつも休ませない。js/deck.js)
@@ -819,42 +871,66 @@ function reportDebugSegment(seg,nowMs,note){
 
 }
 
+/*
+(v329〜v331)ここに、区間の始まりで Chrome の遅れを数え直す係 resetDebugPlaybackLatency がありました。
+v332 から数え直すのは js/deck.js の 3-5 だけにしたので、外しました(上の節の (v332))。
+*/
+
 /**
- * Chrome の遅れ(playbackStats の averageLatency など)を数え直します(v329)。
- * resetLatency が無い Chrome では何もしません(行には「?」と出る)。
+ * Chrome の遅れを「平均 312ms(298〜330)」の形にします(v329。v332 から区切りを集めた形)。
+ *
+ *     平均 … 区間に入ってきた区切り(2秒ごと)の平均の、平均
+ *     (〜)… その中の、いちばん短い・いちばん長い(minimumLatency・maximumLatency)
+ *
+ * 読めない端末では「?」、区間が短くて区切りがまだ1つも来ていない時は「まだ」と書きます。
+ *
+ * @param  {Object} seg - 区間の入れ物
+ * @return {string}
  */
-function resetDebugPlaybackLatency(){
+function describeDebugPlaybackLatency(seg){
 
-    try{
+    if(typeof getDeckChromeLatencyLast !== "function" || (typeof deckChromeLatency !== "undefined" && deckChromeLatency.missing)){ return "?"; }
 
-        const stats = (typeof deckAudioCtx !== "undefined" && deckAudioCtx) ? deckAudioCtx.playbackStats : null;
+    const windows = seg.chromeWindows;
 
-        if(stats && typeof stats.resetLatency === "function"){ stats.resetLatency(); }
+    if(windows.length === 0){ return "まだ"; }
 
-    }
-    catch(error){
-        // 数え直せなくても、区間の実測そのものは続けます
-    }
+    let sumMs = 0;
+    let minMs = Infinity;
+    let maxMs = -Infinity;
+
+    windows.forEach(function(w){
+
+        sumMs += w.avgMs;
+        minMs = Math.min(minMs,w.minMs);
+        maxMs = Math.max(maxMs,w.maxMs);
+
+    });
+
+    return "平均 " + Math.round(sumMs / windows.length) + "ms(" + Math.round(minMs) + "〜" + Math.round(maxMs) + ")";
 
 }
 
 /**
- * Chrome の遅れを「平均 312ms(298〜330)」の形にします(v329)。
+ * この区間のスタート・再開で使った「Chrome の遅れの差」を短い文字にします(v332)。
  *
- * averageLatency などは秒の値です(underrunDuration と同じ。readDebugPlaybackStats)。
- * 数え直してから Chrome が中身を新しくするまで(約1秒)は 0 のままなので、その時は「まだ」と書きます。
+ *     「直し −69ms(② の時 344)」 / 「直し なし(② の時の値が無い)」 / 「直し なし(いまの値がまだ)」 / 「直し ?」
+ *
+ * ⚠️ syncChromeFixApplied は js/sync.js の変数です(5-2a 節)。typeof で確かめるのは、古い版・検証ページでも止まらないためです。
+ *
+ * @return {string}
  */
-function describeDebugPlaybackLatency(){
+function describeDebugChromeFixApplied(){
 
-    const stats = (typeof deckAudioCtx !== "undefined" && deckAudioCtx) ? deckAudioCtx.playbackStats : null;
+    if(typeof syncChromeFixApplied === "undefined" || !syncChromeFixApplied){ return "直し ?"; }
 
-    if(!stats || typeof stats.averageLatency !== "number"){ return "?"; }
+    const fix = syncChromeFixApplied;
 
-    if(!(stats.averageLatency > 0)){ return "まだ"; }
+    if(fix.fromMs === null){ return "直し なし(② の時の値が無い)"; }
 
-    const toMs = function(sec){ return Math.round(sec * 1000); };
+    if(fix.nowMs === null){ return "直し なし(いまの値がまだ)"; }
 
-    return "平均 " + toMs(stats.averageLatency) + "ms(" + toMs(stats.minimumLatency) + "〜" + toMs(stats.maximumLatency) + ")";
+    return "直し " + (fix.fixMs > 0 ? "+" : "") + Math.round(fix.fixMs) + "ms(② の時 " + fix.fromMs + ")";
 
 }
 

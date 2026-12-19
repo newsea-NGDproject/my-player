@@ -907,6 +907,12 @@ function ensureDeckAudioGraph(){
         );
 
         /*
+        (v332)Chrome の遅れの見張りを始めます(下の 3-5)。同期モードが「② を測った時と今の差」で
+        送り出す時刻を直すのに使います(js/sync.js の getSyncChromeFix)。
+        */
+        startDeckChromeLatencyWatch();
+
+        /*
         (v312)新しい伸び縮み(Signalsmith Stretch)の用意を始めます(js/stretch.js)。
         用意は裏で進み、できたら「音量つまみ → 部品 → 全体の音量つまみ」につなぎ直します
         (上の【回路のかたち】の、音量つまみと全体の音量つまみの間に1つずつ入る)。
@@ -1226,7 +1232,8 @@ v329 の★実測では、その状態が Chrome の遅れ(AudioContext.playback
     ⚠️ 止めたまま同期モードを終えた時は、ここでは休ませる理由が無くなるので、js/sync-lock.js の finishSyncRun が
        sleepDeckAudioSoon を呼び直して休ませます(v329 までは、止めて1.5秒以内に終えると、起きたまま残ることがあった)。
     ⚠️ 合わせた時(② と 🎯 を決めた時)の出口の状態と、走っている時の状態が違う時(抜けて入り直す・イヤホンを
-       つなぎ直す・次の日)のずれは、これでは直りません。v331 で「Chrome の遅れの差」で自動で直す予定です。
+       つなぎ直す・次の日)のずれは、これでは直りません。v332 から、js/sync.js の getSyncChromeFix が
+       「② を測った時と今の Chrome の遅れの差」で自動で直します(下の 3-5 の見張りの値を使う)。
 */
 
 /*
@@ -1483,6 +1490,276 @@ function resumeDeckAudioOnTouch(){
     if(deckAudioSleepTimerId !== null || deckAudioSleptAtMs !== null){ return; }
 
     resumeDeckAudio();
+
+}
+
+
+// ==========================================================
+// 3-5. Chrome の遅れの見張り(v332)
+// ==========================================================
+/*
+【Chrome の遅れとは】
+
+AudioContext.playbackStats(Chrome 156 から。竹弘の3台とも読めた)の averageLatency・minimumLatency・maximumLatency です。
+Chrome が「音を作ってから、スピーカー・イヤホンへ出るまで」として数えている長さ(秒)で、
+resetLatency() で数え直すと、それより後に鳴らした音の分だけの「平均・いちばん短い・いちばん長い」になります。
+Chrome は約1秒ごとに中身を新しくします(数え直した直後は 0)。
+
+【なぜ見張るのか】(v329・v330 の実機。2026-12-19)
+
+XPERIA は、音の出口が動き出すたびに、隠れた約70ms の遅れが「入る・入らない」のどちらかになります。
+その状態は Chrome の遅れに出ます(入った時 336〜344ms・入らない時 275ms)。outputLatency には出ません(224ms のまま)。
+
+    スピーカー … Chrome の遅れの差  69ms / 竹弘が 🎯 で耳で直した量 約80ms
+    Bluetooth  … Chrome の遅れの差 −69ms(501 → 432)/ ② を測り直した差 −64ms(729 → 665)
+
+② を測った時と違う状態で走ると、その差だけ耳に届く時刻がずれます(v329 の7区間とも竹弘の耳と一致)。
+→ js/sync.js が ② を測った時の値を覚えておき、スタート・再開・🎯 のたびに、いまの値との差だけ
+  送り出す時刻をずらします(js/sync.js の getSyncChromeFix。竹弘 OK 2026-12-20)。S20 はいつも 269ms で、差は 0 です。
+
+【測り方】
+
+音の出口が動いている間(state が "running")だけ、DECK_CHROME_LATENCY_WINDOW_MS(2秒)ごとに
+「数え直してからの平均」を読んで控え、また数え直します(この2秒ぶんを「区切り」と呼びます)。
+いまの値(readDeckChromeLatencyMs)は、直近 DECK_CHROME_LATENCY_KEEP(3)回の区切りのまん中の値です
+(約6秒ぶん。出口がつまずいた瞬間をまたいだ区切りが1つ混ざっても、まん中の値は動かない)。
+控えが3回に満たない時は、いちばん新しい区切りの値を使います(動き出したばかりの1回目は、つまずきが混ざりやすいため)。
+
+出口を休ませた・起こした(statechange)時は、控えを捨てて数え直します。起こした時に状態が選び直しになるためです。
+
+    ⚠️ 数え直し(resetLatency)を呼ぶのは、ここだけにすること。ほかで呼ぶと、ここの平均が短い間の値になります。
+       js/debug-log.js の★実測も、v332 からはここの区切り(getDeckChromeLatencyLast)を集めて書きます
+       (v329〜v331 は、★実測が自分で数え直していた)。
+    ⚠️ 明らかにおかしい値(0 以下・DECK_CHROME_LATENCY_MAX_MS より長い)は控えません
+       (S26 の Bluetooth で、outputLatency が 516296ms と出たことがある。こちらでも起きるかもしれないため)。
+    ⚠️ イヤホンをつないだ・切った直後の数秒は、控えにまだ前の道(スピーカー・Bluetooth)の値が残っています
+       (区切りが新しくなるまで最大 約4秒)。同期モードのスタートは、先に鳴らし始める直前にもう一度読み直します
+       (js/sync.js の refreshSyncStartChromeFix)。
+    ⚠️ 読めない端末(playbackStats の無い古い Chrome)では、いつも null です。js/sync.js は直しません(v331 までと同じ)。
+    ⚠️ 2秒ごとに数字を3つ読むだけなので、軽さには響きません。出口が休んでいる間は見回りも止まっています。
+*/
+
+// 何msごとに区切るか(Chrome は約1秒ごとに中身を新しくするので、2秒なら1回以上は新しくなっている)
+const DECK_CHROME_LATENCY_WINDOW_MS = 2000;
+
+// いまの値を、直近何回の区切りのまん中で決めるか
+const DECK_CHROME_LATENCY_KEEP = 3;
+
+// これより長い平均はおかしいとみなして控えない(ms。Bluetooth でも 0.5秒前後)
+const DECK_CHROME_LATENCY_MAX_MS = 3000;
+
+/*
+見張りの控え(v332)。
+
+    timerId   … 2秒ごとの見回りの受付番号(0 = 止まっている)
+    listening … 音の出口の statechange の受け口を付けたか
+    missing   … この Chrome では読めない(true なら何もしない)
+    startMs   … いまの区切りを数え始めた時刻(指の時計 ms)
+    recent    … 直近の区切りの平均(ms)。新しいものが後ろ。出口を休ませた・起こした時に空にする
+    last      … いちばん新しい区切り { no, avgMs, minMs, maxMs, atMs, spanMs }。まだ無ければ null
+                (出口を休ませた・起こした時も残す。js/debug-log.js が no で「新しい区切りが来たか」を見分けるため)
+    no        … 区切りの通し番号
+*/
+const deckChromeLatency = {
+    timerId: 0,
+    listening: false,
+    missing: false,
+    startMs: 0,
+    recent: [],
+    last: null,
+    no: 0
+};
+
+/**
+ * Chrome の遅れの見張りを始めます(v332)。ensureDeckAudioGraph が、音の出口を作った直後に1回だけ呼びます。
+ */
+function startDeckChromeLatencyWatch(){
+
+    if(!deckAudioCtx || deckChromeLatency.listening || deckChromeLatency.missing){ return; }
+
+    const stats = deckAudioCtx.playbackStats;
+
+    if(!stats || typeof stats.averageLatency !== "number" || typeof stats.resetLatency !== "function"){
+
+        deckChromeLatency.missing = true;
+
+        console.log("Chrome の遅れ : この Chrome では読めません(AudioContext.playbackStats が無い)。同期モードの「Chrome の遅れの差」の直しは使いません");
+
+        return;
+
+    }
+
+    deckChromeLatency.listening = true;
+
+    /*
+    statechange は、音の出口が動き出した・休んだ時に届く知らせです(running / suspended)。
+    addEventListener で付けるのは、js/debug-log.js も同じ知らせを聞いているためです
+    (onstatechange に入れる形だと、後から入れた方だけが残る)。
+    */
+    deckAudioCtx.addEventListener("statechange",handleDeckChromeLatencyState);
+
+    // 作った時点の状態で、見回りを始める(もう動いていれば)
+    handleDeckChromeLatencyState();
+
+}
+
+/**
+ * 音の出口が動き出した・休んだ時に呼ばれます(v332)。控えを捨てて、動いている間だけ見回ります。
+ */
+function handleDeckChromeLatencyState(){
+
+    const watch = deckChromeLatency;
+
+    // 起こした時に状態が選び直しになるので、前の控えは使いません(上の【測り方】)
+    watch.recent = [];
+
+    if(deckAudioCtx && deckAudioCtx.state === "running"){
+
+        resetDeckChromeLatency(performance.now());
+
+        if(!watch.timerId){
+
+            watch.timerId = setInterval(function(){ tickDeckChromeLatency(performance.now()); },DECK_CHROME_LATENCY_WINDOW_MS);
+
+        }
+
+    }
+    else if(watch.timerId){
+
+        clearInterval(watch.timerId);
+
+        watch.timerId = 0;
+
+    }
+
+}
+
+/**
+ * 2秒ごとの見回りです(v332)。「数え直してからの平均」を区切りとして控えて、また数え直します。
+ *
+ * @param {number} nowMs - いまの指の時計(ms)。検証のページから時刻を渡せるように引数にしてあります
+ */
+function tickDeckChromeLatency(nowMs){
+
+    const watch = deckChromeLatency;
+
+    if(!deckAudioCtx || deckAudioCtx.state !== "running"){ return; }
+
+    const stats = deckAudioCtx.playbackStats;
+
+    if(!stats){ return; }
+
+    const avgMs = stats.averageLatency * 1000;
+
+    /*
+    まだ中身が新しくなっていない(数え直した直後は 0)時は、数え直さずに次の見回りを待ちます。
+    「!(avgMs > 0)」は、0・マイナス・数でない(NaN)のどれでも true になる書き方です。
+    */
+    if(!(avgMs > 0)){ return; }
+
+    // おかしな値(上の ⚠️)は控えず、数え直すだけにします
+    if(!(avgMs <= DECK_CHROME_LATENCY_MAX_MS)){
+
+        resetDeckChromeLatency(nowMs);
+
+        return;
+
+    }
+
+    watch.no++;
+
+    watch.last = {
+        no: watch.no,
+        avgMs: avgMs,
+        minMs: stats.minimumLatency * 1000,
+        maxMs: stats.maximumLatency * 1000,
+        atMs: nowMs,
+        spanMs: nowMs - watch.startMs
+    };
+
+    watch.recent.push(avgMs);
+
+    // 古い区切りを捨てる(shift は配列の先頭 = いちばん古いものを取り出す命令)
+    while(watch.recent.length > DECK_CHROME_LATENCY_KEEP){ watch.recent.shift(); }
+
+    resetDeckChromeLatency(nowMs);
+
+    /*
+    同期モードで走っている間に、Chrome の遅れが変わっていないかの見張り(js/sync.js の noteSyncChromeLatency)。
+    typeof で確かめるのは、js/sync.js を読まない検証ページでも止まらないためです。
+    */
+    if(typeof noteSyncChromeLatency === "function"){ noteSyncChromeLatency(); }
+
+}
+
+/**
+ * Chrome の遅れを数え直し、新しい区切りを始めます(v332)。
+ *
+ * @param {number} nowMs - いまの指の時計(ms)
+ */
+function resetDeckChromeLatency(nowMs){
+
+    deckChromeLatency.startMs = nowMs;
+
+    try{
+
+        deckAudioCtx.playbackStats.resetLatency();
+
+    }
+    catch(error){
+        // 数え直せなくても、控えは続けます(平均が、前に数え直した時からの長い間の値になるだけ)
+    }
+
+}
+
+/**
+ * いまの Chrome の遅れ(ms の整数)を返します(v332)。まだ控えが無い・読めない端末では null。
+ *
+ * 直近 DECK_CHROME_LATENCY_KEEP 回の区切りのまん中の値です。控えが3回に満たない時は、いちばん新しい区切りの値です
+ * (上の【測り方】)。
+ *
+ * @return {number|null}
+ */
+function readDeckChromeLatencyMs(){
+
+    const recent = deckChromeLatency.recent;
+
+    if(recent.length === 0){ return null; }
+
+    if(recent.length < DECK_CHROME_LATENCY_KEEP){ return Math.round(recent[recent.length - 1]); }
+
+    // 並べ替えた写しのまん中(slice で写してから並べ替える。sort は元の配列を並べ替えてしまうため)
+    const sorted = recent.slice().sort(function(a,b){ return a - b; });
+
+    return Math.round(sorted[Math.floor(sorted.length / 2)]);
+
+}
+
+/**
+ * いちばん新しい区切りの控えを返します(v332。js/debug-log.js の★実測が、区間ごとに集めて書く)。まだ無ければ null。
+ *
+ * @return {{no:number, avgMs:number, minMs:number, maxMs:number, atMs:number, spanMs:number}|null}
+ */
+function getDeckChromeLatencyLast(){
+
+    return deckChromeLatency.last;
+
+}
+
+/**
+ * いまの Chrome の遅れを🐛パネル用の文字にします(v332)。「275ms(直近 274・275・276)」の形。
+ *
+ * @return {string}
+ */
+function describeDeckChromeLatency(){
+
+    if(deckChromeLatency.missing){ return "読めない端末"; }
+
+    const nowMs = readDeckChromeLatencyMs();
+
+    if(nowMs === null){ return "まだ測れていない"; }
+
+    return nowMs + "ms(直近 " + deckChromeLatency.recent.map(function(ms){ return Math.round(ms); }).join("・") + ")";
 
 }
 

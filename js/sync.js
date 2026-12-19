@@ -529,6 +529,37 @@ const SYNC_LATENCY_DEBOUNCE_MS = 200;
 const SYNC_LATENCY_SETTING_KEY = "sync_latency_ms";
 
 /*
+(v332)② を測った時の「Chrome の遅れ」(ms の整数)を保存する名前(DB の settings ストア)です。
+② の値(SYNC_LATENCY_SETTING_KEY)と必ず一緒に書きます(decideSyncLatency)。読めなかった時は null を書きます
+(前の ② の時の値が、新しい ② と組にならないように)。
+スタート・再開・🎯 で、いまの Chrome の遅れとの差だけ送り出す時刻をずらすのに使います(5-2a 節の getSyncChromeFix)。
+v331 までに保存した ② には無いので、その時は直しません(② を測り直すと入ります)。
+📘 docs/db-schema.md の v2.27 を参照。
+*/
+const SYNC_LATENCY_CHROME_SETTING_KEY = "sync_latency_chrome_ms";
+
+/*
+(v332)「Chrome の遅れの差」がこれより大きい時は、🐛パネルの行に ⚠️ を付けます(ms)。
+**直しはそのまま使います**(竹弘 OK 2026-12-20)。大きく変わるのは、イヤホンをつなぎ直した・スピーカーに替わった時などで、
+Chrome の数字に入らない遅れ(Bluetooth の音の詰め直しなど)まで変わっているおそれがあるため、後から確かめられるようにする印です。
+これまでに見た差:XPERIA ±69ms / S26 の Bluetooth 234ms(503 → 269)。
+*/
+const SYNC_CHROME_FIX_WARN_MS = 150;
+
+/*
+(v332)スタートの「先に鳴らし始める直前」に Chrome の遅れを読み直した時(refreshSyncStartChromeFix)、
+差がこれより小さければ、押した時の値のままにします(ms)。2秒ごとの値は数msは揺れるので、そのたびに予約を取り直さないため。
+*/
+const SYNC_CHROME_REFIX_MIN_MS = 10;
+
+/*
+(v332)同期モードで走っている間に、Chrome の遅れがスタート・再開の時からこれ以上変わったら、🐛パネルに ⚠️ を1行出します(ms)。
+走りながらは直しません。次に止めて再開した時に直ります(noteSyncChromeLatency)。
+XPERIA の2つの状態の差(約70ms)は確実に拾い、2秒ごとの値の揺れ(数ms)では出ない大きさにしました。
+*/
+const SYNC_CHROME_DRIFT_WARN_MS = 30;
+
+/*
 前回の値からこれ以上離れたら「もう一度測ってみて」と勧める差(ミリ秒)。v223。
 
 【竹弘の実測(2026-09-22)から決めた数字】
@@ -1095,6 +1126,14 @@ const syncState = {
     latencyFromSaved: false,
 
     /*
+    (v332)今の ② の値を測った時の「Chrome の遅れ」(ms の整数。js/deck.js の readDeckChromeLatencyMs)。
+    無ければ null(v331 までに保存した ② / 測った時に読めなかった)。null の間は直しません(5-2a 節の getSyncChromeFix)。
+    ⚠️ いつも latencyMs と組で入れ替えます(測り終えた時 = finishSyncMeasure / 前回の値を読んだ時 = openSyncPanel)。
+       片方だけ変えると、別の日の ② と組になって、まちがった量でずらしてしまいます。
+    */
+    latencyChromeMs: null,
+
+    /*
     前回保存した値(比べるための控え。v223)。まだ無ければ null。
 
     測り直した値がこれから大きく離れていたら、一言添えます
@@ -1328,6 +1367,10 @@ let syncClockTimerId = 0;
                      頭からでは作りません(undefined)
                      (v330)頭からでも作ります。mode が "seek" の時だけ作りません(undefined)
     chase          … (v230 と同じ名前)v325 からは、④ 遅くするだけで寄せている係(chaseSyncWarmup)
+
+    ---- v332 で足したもの(5-2a 節) ----
+    chromeFix          … このスタートで使う「Chrome の遅れの差」(getSyncChromeFix の答え)。wPerfMs はこれを引いた値
+    chromeFixRechecked … 先に鳴らし始める直前に読み直したか(refreshSyncStartChromeFix。読み直すのは1回だけ)
 */
 let syncCountdown = null;
 
@@ -1824,7 +1867,11 @@ async function openSyncPanel(){
 
     const savedLatency = await loadSyncLatency();
 
+    // (v332)その ② を測った時の Chrome の遅れも一緒に読みます(無ければ null = 直さない。syncState.latencyChromeMs の ⚠️)
+    const savedLatencyChrome = (savedLatency !== null) ? await loadSyncLatencyChrome() : null;
+
     syncState.latencyMs = savedLatency;
+    syncState.latencyChromeMs = savedLatencyChrome;
     syncState.latencyPrevMs = savedLatency;
     syncState.latencySpreadMs = null;
     syncState.latencyFromSaved = (savedLatency !== null);
@@ -2903,6 +2950,14 @@ function finishSyncMeasure(){
     syncState.latencyPhase = "done";
     syncState.latencyNotice = "";
 
+    /*
+    (v332)いまの Chrome の遅れも、この ② の組として控えます。「決定」で ② の値と一緒に保存します
+    (5-2a 節の getSyncChromeFix の基準。syncState.latencyChromeMs の ⚠️)。
+    ピッを鳴らしていた約8秒の間に区切りが3つ以上たまっているので、測っていた間の出口の状態の値になります。
+    typeof で確かめるのは、js/deck.js を読まない検証ページでも止まらないためです。
+    */
+    syncState.latencyChromeMs = (typeof readDeckChromeLatencyMs === "function") ? readDeckChromeLatencyMs() : null;
+
     refreshSyncLatencyStep();
 
     /*
@@ -2913,7 +2968,9 @@ function finishSyncMeasure(){
         "同期モード ② 遅延を測りました : " + result.latencyMs + "ms",
         "/ ばらつき ±" + result.spreadMs + "ms",
         "/ まとまり " + result.concentration.toFixed(2),
-        "/ 各タップのずれ [" + result.eachMs.join(", ") + "]"
+        "/ 各タップのずれ [" + result.eachMs.join(", ") + "]",
+        // (v332)
+        "/ Chrome の遅れ " + (typeof describeDeckChromeLatency === "function" ? describeDeckChromeLatency() : "?")
     );
 
     /*
@@ -3257,10 +3314,22 @@ function decideSyncLatency(){
     */
     saveSyncLatency(syncState.latencyMs);
 
+    /*
+    (v332)② を測った時の Chrome の遅れも、組で書き直します(前回の値を決定した時は、読んだ値をそのまま書き直す)。
+    無ければ null を書きます(SYNC_LATENCY_CHROME_SETTING_KEY のコメント)。
+    */
+    saveSyncLatencyChrome(syncState.latencyChromeMs);
+
     // 保存した値が、次に比べる「前回の値」になります(v223)
     syncState.latencyPrevMs = syncState.latencyMs;
 
-    console.log("同期モード ② 遅延を決定しました :",syncState.latencyMs + "ms");
+    console.log(
+        "同期モード ② 遅延を決定しました :",syncState.latencyMs + "ms",
+        // (v332)
+        (syncState.latencyChromeMs !== null
+            ? "(測った時の Chrome の遅れ " + syncState.latencyChromeMs + "ms。スタート・再開・🎯 で、いまの値との差だけ直します)"
+            : "(測った時の Chrome の遅れが無いので、Chrome の遅れの差では直しません。② を測り直すと直せるようになります)")
+    );
 
 }
 
@@ -3346,6 +3415,198 @@ function saveSyncLatency(latencyMs){
         console.error("同期モードの遅延の保存に失敗 :",error);
 
     });
+
+}
+
+/**
+ * (v332)前回保存した ② を測った時の「Chrome の遅れ」を読みます。
+ *
+ * @return {Promise<number|null>} ms の整数。無い(v331 までに保存した ② など)・おかしな値の時は null
+ */
+async function loadSyncLatencyChrome(){
+
+    try{
+
+        const saved = await idbGet(STORE_SETTINGS,SYNC_LATENCY_CHROME_SETTING_KEY);
+
+        if(typeof saved === "number" && isFinite(saved) && saved > 0){ return Math.round(saved); }
+
+    }
+    catch(error){
+
+        console.error("同期モードの Chrome の遅れの読み込みに失敗 :",error);
+
+    }
+
+    return null;
+
+}
+
+/**
+ * (v332)② を測った時の「Chrome の遅れ」を保存します。失敗しても画面は止めません(ログに残すだけ)。
+ *
+ * @param {number|null} chromeMs - 読めなかった時は null(そのまま null を書く)
+ */
+function saveSyncLatencyChrome(chromeMs){
+
+    idbPut(STORE_SETTINGS,(typeof chromeMs === "number") ? chromeMs : null,SYNC_LATENCY_CHROME_SETTING_KEY).catch(function(error){
+
+        console.error("同期モードの Chrome の遅れの保存に失敗 :",error);
+
+    });
+
+}
+
+
+// ==========================================================
+// 5-2a. ② を測った時と今の「Chrome の遅れ」の差で直す(v332)
+// ==========================================================
+/*
+【何をするか】(竹弘 OK 2026-12-20「OK のり頼りにしてるぜ」)
+
+    ② を測る → その時の Chrome の遅れも一緒に保存(syncState.latencyChromeMs・SYNC_LATENCY_CHROME_SETTING_KEY)
+    → スタート・再開・🎯 のたびに、いまの Chrome の遅れとの差だけ、送り出す時刻をずらす
+
+    送り出す時刻 = みんなの拍 −(② の遅れ + 伸び縮みの遅れ + Chrome の遅れの差)
+    Chrome の遅れの差 = いまの Chrome の遅れ − ② を測った時の Chrome の遅れ
+                        (プラス = いまの方が遅れが長い = その分早く送り出す)
+
+【なぜ】(js/deck.js の 3-5【なぜ見張るのか】)
+
+XPERIA は音の出口が動き出すたびに、隠れた約70ms の遅れが「入る・入らない」のどちらかになり、その状態が
+Chrome の遅れ(AudioContext.playbackStats の averageLatency)に出ます。v330 で、走っている間は出口を休ませない形にして
+揃うようになりましたが、抜けて入り直した・イヤホンをつなぎ直した・次の日、には ② を測った時と状態が変わることがあり、
+その時は約70ms ずれていました(v329 の 16:31 の回など)。差を足せば、② と 🎯 をやり直さずに済みます。
+
+    ② の時 344ms → いま 275ms(差 −69ms)… ② の 729ms をそのまま使うと 69ms 早く耳に届く → 69ms 遅く送り出す
+
+【どこで使うか】
+
+    スタート … scheduleSyncStart(時刻ボタンを押した時)と refreshSyncStartChromeFix(先に鳴らし始める直前に読み直す)
+    再開     … scheduleSyncResumeFire(約束ごとに最初の1回だけ決めて、やり直しの頭出しでも同じ値を使う)
+    🎯       … scheduleSyncRehearsalSounds(鳴らすたびに今の値。🎯 で耳で決めた値が、そのあと状態が変わっても使えるように)
+
+    ③ のリードのカチッは直しません(5-2a の終わりの ⚠️)。
+
+⚠️ ② の時の値が無い(v331 までに保存した ②)・いまの値がまだ無い・読めない端末の時は、差を 0 として直しません(v331 までと同じ)。
+⚠️ 差が SYNC_CHROME_FIX_WARN_MS(150ms)より大きい時も直します。🐛 の行に ⚠️ を付けるだけです。
+⚠️ 走っている途中で Chrome の遅れが変わった時は、直さずに🐛に ⚠️ を1行出します(noteSyncChromeLatency)。
+   次に止めて再開すると、その時の値で直ります。
+⚠️ ③ のリードのカチッ(スピーカーで鳴らす)は直しません。リードは ③ の直前に Bluetooth を切るので、切った直後の数秒は
+   Chrome の遅れの控えがまだ Bluetooth の値のままで(js/deck.js の 3-5 の ⚠️)、まちがった量でずらしてしまうためです。
+   リードのスピーカーの状態が ③ と「もう一度カチッを鳴らす」の間で変わる時(XPERIA がリードの時など)は、v331 までと同じく
+   🎯 の基準がその分ずれます(竹弘と決めた案から、作る時に外した。2026-12-20)。
+*/
+
+/**
+ * ② を測った時と今の「Chrome の遅れ」の差を求めます(v332)。
+ *
+ * @return {{fixMs:number, fromMs:number|null, nowMs:number|null}}
+ *     fixMs  … 送り出しを何ms 早めるか(プラス = 早める・マイナス = 遅らせる)。直せない時は 0
+ *     fromMs … ② を測った時の Chrome の遅れ(ms)。無ければ null
+ *     nowMs  … いまの Chrome の遅れ(ms)。まだ無い・読めない端末では null
+ */
+function getSyncChromeFix(){
+
+    // 数でなければ「無い」とみなします(ふつうは数か null。念のため)
+    const fromMs = (typeof syncState.latencyChromeMs === "number") ? syncState.latencyChromeMs : null;
+
+    // typeof で確かめるのは、js/deck.js を読まない検証ページでも止まらないためです
+    const nowMs = (typeof readDeckChromeLatencyMs === "function") ? readDeckChromeLatencyMs() : null;
+
+    if(fromMs === null || nowMs === null){ return { fixMs:0, fromMs:fromMs, nowMs:nowMs }; }
+
+    return { fixMs:nowMs - fromMs, fromMs:fromMs, nowMs:nowMs };
+
+}
+
+/**
+ * Chrome の遅れの差を🐛パネル用の文字にします(v332)。
+ *
+ *     「Chrome の遅れの差 −69ms(② の時 344 → いま 275ms)」
+ *     「Chrome の遅れの差 0ms(直さない : ② を測った時の値が無い。② を測り直すと直せる)」
+ *
+ * @param  {{fixMs:number, fromMs:number|null, nowMs:number|null}} fix - getSyncChromeFix の答え
+ * @return {string}
+ */
+function describeSyncChromeFix(fix){
+
+    if(fix.fromMs === null){
+
+        return "Chrome の遅れの差 0ms(直さない : ② を測った時の値が無い。② を測り直すと直せる" +
+               (fix.nowMs !== null ? "。いま " + fix.nowMs + "ms" : "") + ")";
+
+    }
+
+    if(fix.nowMs === null){
+
+        return "Chrome の遅れの差 0ms(直さない : いまの値がまだ読めない。② の時 " + fix.fromMs + "ms)";
+
+    }
+
+    return "Chrome の遅れの差 " + formatSyncSignedMs(fix.fixMs) +
+           "(② の時 " + fix.fromMs + " → いま " + fix.nowMs + "ms" +
+           (Math.abs(fix.fixMs) > SYNC_CHROME_FIX_WARN_MS ? " ⚠️ 差が大きい。イヤホン・スピーカーを替えたなら ② を測り直す" : "") +
+           ")";
+
+}
+
+/*
+(v332)スタート・再開で使った Chrome の遅れの差(getSyncChromeFix の答え)。走っている間の見張り(noteSyncChromeLatency)が、
+いまの値と比べる相手です。null = まだスタートしていない。
+*/
+let syncChromeFixApplied = null;
+
+// (v332)「走っている間に Chrome の遅れが変わりました」を、スタート・再開ごとに1回だけ出すための印
+let syncChromeDriftLogged = false;
+
+/**
+ * スタート・再開で使った Chrome の遅れの差を控えます(v332)。走っている間の見張りは、ここから数え直します。
+ *
+ * @param {{fixMs:number, fromMs:number|null, nowMs:number|null}} fix
+ */
+function noteSyncChromeFixApplied(fix){
+
+    syncChromeFixApplied = fix;
+
+    syncChromeDriftLogged = false;
+
+}
+
+/**
+ * 走っている間に Chrome の遅れが変わっていないかを見ます(v332)。
+ *
+ * js/deck.js の見回りが、新しい区切りを控えるたび(2秒ごと)に呼びます(tickDeckChromeLatency)。
+ * スタート・再開の時の値から SYNC_CHROME_DRIFT_WARN_MS 以上変わっていたら、🐛パネルに ⚠️ を1行出します。
+ * 直しはしません(次に止めて再開した時に、その時の値で直る)。
+ *
+ * ⚠️ 見るのは、同期モードで曲が鳴っている間だけです(止めている間・合わせ直している間は見ない。
+ *    止めている間に変わった分は、再開で直るため)。
+ */
+function noteSyncChromeLatency(){
+
+    if(!syncState.running || syncChromeDriftLogged || !syncChromeFixApplied || syncChromeFixApplied.nowMs === null){ return; }
+
+    if(audioPlayer.paused || syncResume !== null || syncCountdown !== null){ return; }
+
+    const nowMs = (typeof readDeckChromeLatencyMs === "function") ? readDeckChromeLatencyMs() : null;
+
+    if(nowMs === null){ return; }
+
+    const driftMs = nowMs - syncChromeFixApplied.nowMs;
+
+    if(Math.abs(driftMs) < SYNC_CHROME_DRIFT_WARN_MS){ return; }
+
+    syncChromeDriftLogged = true;
+
+    console.log(
+        "⚠️ 同期モード : 走っている間に Chrome の遅れが変わりました : " + syncChromeFixApplied.nowMs + " → " + nowMs + "ms" +
+        "(" + formatSyncSignedMs(driftMs) + "。耳に届く拍が、その分" + (driftMs > 0 ? "遅れて" : "早く") + "届いているおそれ)。" +
+        // ② の時の値が無い時は、再開しても直せない(差を 0 として扱うため。getSyncChromeFix)
+        (syncChromeFixApplied.fromMs !== null
+            ? "次に止めて再開すると直ります"
+            : "② を測り直すと、次から直せるようになります")
+    );
 
 }
 
@@ -5559,6 +5820,10 @@ async function scheduleSyncStart(targetWallMs){
         chase:null,
         fireTimerId:0,
 
+        // (v332)Chrome の遅れの差(下の ③ で決める)と、先に鳴らし始める直前に読み直したか(refreshSyncStartChromeFix)
+        chromeFix:null,
+        chromeFixRechecked:false,
+
         /*
         【v235】やめた時に戻す「曲を止めていた位置」です(restoreSyncPausedPosition)。
         先に鳴らし始める直前(syncWarmup)に覚えます。それまでは null のままです。
@@ -5692,7 +5957,13 @@ async function scheduleSyncStart(targetWallMs){
     // (v312)自分の遅延 = Bluetooth の遅れ + 新しい伸び縮みの遅れ(getSyncStretchLatencyMs の説明)
     const stretchLatencyMs = getSyncStretchLatencyMs();
 
-    const sendPerfMs = gridPerfMs - syncState.latencyMs - stretchLatencyMs;
+    /*
+    (v332)+ ② を測った時と今の「Chrome の遅れ」の差(5-2a 節)。押した瞬間の値で決め、先に鳴らし始める直前に
+    もう一度だけ読み直します(refreshSyncStartChromeFix。押す直前にイヤホンをつなぎ直していた時のため)。
+    */
+    const chromeFix = getSyncChromeFix();
+
+    const sendPerfMs = gridPerfMs - syncState.latencyMs - stretchLatencyMs - chromeFix.fixMs;
 
     /*
     狙いの位置が鳴り始める瞬間 = 送り出す時刻。
@@ -5705,6 +5976,11 @@ async function scheduleSyncStart(targetWallMs){
     syncCountdown.plan = plan;
     syncCountdown.planText = plan.text;
     syncCountdown.wPerfMs = wPerfMs;
+
+    // (v332)このスタートで使う Chrome の遅れの差。開始の瞬間に再開の流れへ引き渡す時も、同じ値を使います
+    syncCountdown.chromeFix = chromeFix;
+
+    noteSyncChromeFixApplied(chromeFix);
 
     /*
     先に鳴らし始める予約。もう間に合わなければ、すぐに。
@@ -5734,7 +6010,9 @@ async function scheduleSyncStart(targetWallMs){
     console.log(
         "同期モード ③ スタートを予約しました : 開始 " + formatSyncClock(targetWallMs),
         "/ 遅延 " + syncState.latencyMs + "ms" +
-        (stretchLatencyMs > 0 ? " + 伸び縮み " + Math.round(stretchLatencyMs) + "ms" : "") + " ぶん早く送り出す",
+        (stretchLatencyMs > 0 ? " + 伸び縮み " + Math.round(stretchLatencyMs) + "ms" : "") +
+        // (v332)
+        " + " + describeSyncChromeFix(chromeFix) + " ぶん早く送り出す",
         "/ " + plan.text,
         "/ 先に鳴らす " + plan.warmupSec.toFixed(1) + "秒" +
         (plan.fromHead ? "(曲の頭から音量0で鳴らして揃え、" + plan.targetSec.toFixed(2) + "秒の拍から聞かせる。v330)" : ""),
@@ -6323,6 +6601,12 @@ function syncWarmup(){
 
     if(!syncCountdown || !syncCountdown.plan || syncCountdown.warmStarted){ return; }
 
+    /*
+    (v332)先に鳴らし始める前に、Chrome の遅れをもう一度だけ読み直します(refreshSyncStartChromeFix)。
+    送り出す時刻を遅らせた時は、先に鳴らし始めるのもその分待ちます(true が返る = ここではまだ何もしない)。
+    */
+    if(refreshSyncStartChromeFix(syncCountdown)){ return; }
+
     const countdown = syncCountdown;
     const plan = countdown.plan;
     const deck = audioPlayer;
@@ -6434,6 +6718,83 @@ function syncWarmup(){
             ? "先に鳴らす間に揃えます(40ms 先へ頭出し → 遅くするだけで寄せる。その瞬間は音量を4拍かけて上げるだけ。v325・v330)"
             : "先に鳴らす時間が足りないので、開始の瞬間に音量0のまま揃えてから音を出します(v330)")
     );
+
+}
+
+/**
+ * (v332)先に鳴らし始める直前に、Chrome の遅れをもう一度だけ読み直し、変わっていれば送り出す時刻を直します。
+ *
+ * 【なぜ読み直すのか】
+ * スタートの送り出す時刻は、時刻ボタンを押した瞬間の Chrome の遅れで決めます(scheduleSyncStart)。ところが
+ * Chrome の遅れの控え(js/deck.js の 3-5)は2秒ごとの区切りの真ん中の値なので、イヤホンをつなぎ直した・
+ * スピーカーに切り替えた直後の数秒は、まだ前の値のままです(3-5 の ⚠️)。押す直前に切り替えた時のために、
+ * 先に鳴らし始める直前(開始の約2.5〜6秒前)にもう一度だけ読みます。読み直すのは1回だけです
+ * (先に鳴らし始めた後に動かすと、揃える係〔alignSyncWarmup〕の狙いが途中で変わってしまうため)。
+ *
+ * 【直し方】
+ *     差の差 = 読み直した差 − 押した時の差(SYNC_CHROME_REFIX_MIN_MS〔10ms〕より小さければ何もしない)
+ *     開始の瞬間(countdown.wPerfMs)を、差の差だけ早める(プラス)・遅らせる(マイナス)
+ *     開始の瞬間の予約(syncFire)も取り直す
+ *     遅らせた時は、先に鳴らし始めるのもその分待つ(true を返す。待った後にもう一度 syncWarmup が呼ばれる)
+ *
+ * 待つのは、「頭から」の先に鳴らす長さが、ちょうど曲の頭(0秒)から鳴らし始める長さだからです(buildSyncHeadPlan)。
+ * 待たずに始めると、居るべき位置が曲の頭より前(マイナス)になり、揃える前に先に鳴らす時間が足りなくなります。
+ * 早めた時は待ちません(先に鳴らす時間が少し短くなるだけ。曲の頭より少し後から音量0で鳴らし始める)。
+ *
+ * ⚠️ 開始の瞬間の予約が先に起きて、そこから呼ばれた時(syncFire の「万一、先に鳴らし始めるのが間に合っていなかったら」)に
+ *    待つことになった時も、true を返します。syncFire はその時、何もせずに戻ります(取り直した予約が、あとで起きる)。
+ * ⚠️ ここで使う予約は、ほかと同じく syncStartTimerIds に入れます(やめた時・スタートし終えた時に一緒に取り消される)。
+ *
+ * @param  {Object}  countdown - syncCountdown(この約束)
+ * @return {boolean} true = 先に鳴らし始めるのを待つ(呼んだ側は、ここでは何もしない)
+ */
+function refreshSyncStartChromeFix(countdown){
+
+    if(countdown.chromeFixRechecked || !countdown.chromeFix){ return false; }
+
+    countdown.chromeFixRechecked = true;
+
+    const before = countdown.chromeFix;
+
+    const fresh = getSyncChromeFix();
+
+    const diffMs = fresh.fixMs - before.fixMs;
+
+    if(Math.abs(diffMs) < SYNC_CHROME_REFIX_MIN_MS){ return false; }
+
+    // 開始の瞬間を、差の差だけ動かします(プラス = 早める)
+    countdown.wPerfMs -= diffMs;
+
+    countdown.chromeFix = fresh;
+
+    noteSyncChromeFixApplied(fresh);
+
+    // 開始の瞬間の予約を取り直します(古い予約は取り消す。もう起きて、ここを呼んでいる最中なら何も起きない)
+    clearTimeout(countdown.fireTimerId);
+
+    countdown.fireTimerId = setTimeout(syncFire,Math.max(0,countdown.wPerfMs - SYNC_SEEK_LEAD_MS - performance.now()));
+
+    syncStartTimerIds.push(countdown.fireTimerId);
+
+    // 先に鳴らし始めるのを待つ長さ(遅らせた時だけプラスになる)
+    const waitMs = countdown.wPerfMs - countdown.plan.warmupSec * 1000 - performance.now();
+
+    console.log(
+        "同期モード ③ 先に鳴らし始める前に、Chrome の遅れを読み直しました : " +
+        describeSyncChromeFix(before) + " → " + describeSyncChromeFix(fresh),
+        "/ 送り出しを " + Math.abs(Math.round(diffMs)) + "ms " + (diffMs > 0 ? "早めます" : "遅らせます") +
+        (waitMs > 0 ? "(先に鳴らし始めるのも " + Math.round(waitMs) + "ms 待ちます)" : "")
+    );
+
+    if(waitMs > 0){
+
+        syncStartTimerIds.push(setTimeout(syncWarmup,waitMs));
+
+        return true;
+
+    }
+
+    return false;
 
 }
 
@@ -7289,6 +7650,12 @@ function syncFire(){
     // 万一、先に鳴らし始めるのが間に合っていなかったら、ここで(その時は残りが短いので、"seek" = 引き渡す側になる)
     if(!countdown.warmStarted){ syncWarmup(); }
 
+    /*
+    (v332)それでも先に鳴らし始めていない = Chrome の遅れを読み直して開始の瞬間を遅らせ、この予約を取り直した
+    (refreshSyncStartChromeFix)。取り直した予約が、あとでもう一度ここを呼ぶので、今は何もしません。
+    */
+    if(!countdown.warmStarted){ return; }
+
     // 先に鳴らす間に揃った:音量を上げるだけ(曲の位置には触らない)
     if(countdown.mode === "chase" && countdown.align && countdown.align.state === "aligned" && countdown.align.deck === deck && !deck.paused){
 
@@ -7450,7 +7817,12 @@ function handOffSyncStartToResume(countdown,why){
         checks:[],
         timerIds:[],
         chase:null,
-        deckGainZero:true
+        deckGainZero:true,
+        /*
+        (v332)Chrome の遅れの差は、スタートで使った値をそのまま引き継ぎます。wPerfMs はこの値を引いた瞬間なので、
+        やり直しの頭出し(scheduleSyncResumeFire)でも同じ値を使わないと、格子の拍からずれるためです。
+        */
+        chromeFix:countdown.chromeFix
     };
 
     /*
@@ -7545,6 +7917,8 @@ function syncRaiseChased(countdown){
         "同期モード ③ スタートしました(" + (plan.fromHead ? "頭から" : "続きから") + ") : 開始の瞬間は頭出しなし(先に鳴らす間に揃えた曲の音量を上げるだけ。v325)",
         "/ 音量を上げ始めた時刻 狙いの瞬間から " + formatSyncSignedMs(issuedAtMs - countdown.wPerfMs),
         "(位置はもう揃っているので、ずれても聞こえ始めが前後するだけ)",
+        // (v332)このスタートで使った Chrome の遅れの差(先に鳴らし始める前に読み直した時は、その値)
+        (countdown.chromeFix ? "/ " + describeSyncChromeFix(countdown.chromeFix) : ""),
         "/ 4拍(" + fadeSec.toFixed(2) + "秒)かけて上げます(v330)"
     );
 
@@ -8362,7 +8736,8 @@ function openSyncRehearsal(){
         "同期モード ④ 🎯 精度を高める を開きました :",
         "自分の音 " + describeSyncRehearsalSound(syncRehearsalSound),
         "/ 間隔 " + getSyncSharedPeriodMs().toFixed(1) + "ms",
-        "/ 遅延 " + syncState.latencyMs + "ms ぶん早く鳴らす",
+        // (v332)Chrome の遅れの差も(開いた瞬間の値。鳴らすたびに今の値を使う。scheduleSyncRehearsalSounds)
+        "/ 遅延 " + syncState.latencyMs + "ms + " + describeSyncChromeFix(getSyncChromeFix()) + " ぶん早く鳴らす",
         "/ ③の位置から " + formatSyncSignedMs(syncAnchorNudgeMs)
     );
 
@@ -8423,7 +8798,7 @@ function renewSyncRehearsalBus(onlyRelease){
  *
  * 【鳴らす時刻】(冒頭の【v327 🎯 精度を高める】)
  *
- *     k番目の音(指の時計) = みんなの基準 + 聴き合わせる音の間隔 × k − 遅延(②)
+ *     k番目の音(指の時計) = みんなの基準 + 聴き合わせる音の間隔 × k − 遅延(②)− Chrome の遅れの差(v332。5-2a 節)
  *     音の時計の時刻       = 上の値(秒)+ 音の時計 − 指の時計 のいちばん大きい値
  *
  * 【同じ音を2回鳴らさない】
@@ -8483,8 +8858,13 @@ function scheduleSyncRehearsalSounds(){
 
     const periodMs = getSyncSharedPeriodMs();
 
-    // 遅延の分だけ早く鳴らす(イヤホンから耳に届く瞬間が、みんなの拍になる)
-    const firstPerfMs = syncAnchorPerfMs - syncState.latencyMs;
+    /*
+    遅延の分だけ早く鳴らす(イヤホンから耳に届く瞬間が、みんなの拍になる)
+    (v332)+ ② を測った時と今の「Chrome の遅れ」の差(5-2a 節)。見回りのたびに今の値を使います。
+    ここで耳で決めた ◀ ▶ の値が、あとで Chrome の遅れが変わっても(スタート・再開でその差を直すので)そのまま使えるようにするためです。
+    値が少し変わっても、同じ音を2回は鳴らしません(この関数の説明の【同じ音を2回鳴らさない】)。
+    */
+    const firstPerfMs = syncAnchorPerfMs - syncState.latencyMs - getSyncChromeFix().fixMs;
 
     const toCtxSec = function(perfMs){ return perfMs / 1000 + rh.offsetMaxSec; };
 
@@ -8726,7 +9106,9 @@ function decideSyncRehearsal(){
         "(開いた時 " + formatSyncSignedMs(rh.startNudgeMs) +
         " / 自分の音 " + describeSyncRehearsalSound(syncRehearsalSound) +
         " / 鳴らした数 " + rh.soundCount +
-        " / 開いていた時間 " + ((performance.now() - rh.openedPerfMs) / 1000).toFixed(0) + "秒)"
+        " / 開いていた時間 " + ((performance.now() - rh.openedPerfMs) / 1000).toFixed(0) + "秒)",
+        // (v332)決めた時の Chrome の遅れの差(スタート・再開の時の値と比べると、🎯 の後に状態が変わったかが分かる)
+        "/ " + describeSyncChromeFix(getSyncChromeFix())
     );
 
     closeSyncRehearsal();
@@ -9793,7 +10175,9 @@ function handleSyncPause(){
         checks:[],
         timerIds:[],
         chase:null,
-        deckGainZero:deckGainZero
+        deckGainZero:deckGainZero,
+        // (v332)Chrome の遅れの差。合わせ直す瞬間を最初に選ぶ時に決めます(scheduleSyncResumeFire)
+        chromeFix:null
     };
 
     /*
@@ -10051,8 +10435,22 @@ function scheduleSyncResumeFire(resume){
 
     const beatMs = 60000 / syncState.pitch;
 
+    /*
+    (v332)② を測った時と今の「Chrome の遅れ」の差(5-2a 節)。この約束で最初に選ぶ時に1回だけ決め、やり直しの頭出しでも
+    同じ値を使います(途中で変えると、選び直した瞬間どうしの間が「ちょうど何拍か」でなくなり、合わせる拍が曲の拍から外れるため)。
+    スタートの約束(handOffSyncStartToResume)は、スタートで使った値を持って来ます。
+    */
+    if(!resume.chromeFix){
+
+        resume.chromeFix = getSyncChromeFix();
+
+        noteSyncChromeFixApplied(resume.chromeFix);
+
+    }
+
     // (v312)Bluetooth の遅れ + 新しい伸び縮みの遅れ(スタートの scheduleSyncStart と同じ。getSyncStretchLatencyMs の説明)
-    const latencyMs = (syncState.latencyMs || 0) + getSyncStretchLatencyMs();
+    // (v332)+ Chrome の遅れの差
+    const latencyMs = (syncState.latencyMs || 0) + getSyncStretchLatencyMs() + resume.chromeFix.fixMs;
 
     const earliestMs = performance.now() + lagMs + SYNC_RESUME_MIN_LEAD_MS;
 
@@ -10566,6 +10964,8 @@ function raiseSyncResume(resume,errMs){
             "/ 頭出し " + resume.seekCount + "回 : " + resume.checks.join(" → "),
             "/ 頭出しの待ちは" + (resume.firstLagMeasured ? "測った値" : "予備の値"),
             "/ " + resume.note + " / " + resume.targetSec.toFixed(2) + "秒の位置を開始の瞬間に",
+            // (v332)このスタートで使った Chrome の遅れの差(スタートの予約の時と同じ値)
+            (resume.chromeFix ? "/ " + describeSyncChromeFix(resume.chromeFix) : ""),
             "/ 4拍(" + fadeSec.toFixed(2) + "秒)かけて上げます(v330)",
             (connecting ? "/ 繋ぐ準備をやり直します" : "")
         );
@@ -10591,6 +10991,8 @@ function raiseSyncResume(resume,errMs){
         (resume.note ? "/ " + resume.note + " " : "") +
         "/ 位置 " + resume.pausedSec.toFixed(2) + "秒で止めて、" + resume.targetSec.toFixed(2) + "秒の拍から",
         "/ 時計の点検 " + formatSyncSignedMs(getSyncAnchorDriftMs()),
+        // (v332)この再開で使った Chrome の遅れの差(合わせる瞬間を選んだ時に決めた値。scheduleSyncResumeFire)
+        (resume.chromeFix ? "/ " + describeSyncChromeFix(resume.chromeFix) : ""),
         "/ 4拍(" + fadeSec.toFixed(2) + "秒)かけて上げます(v330)",
         (connecting ? "/ 繋ぐ準備をやり直します" : "")
     );
