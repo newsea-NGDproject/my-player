@@ -1182,6 +1182,8 @@ function cancelDeckAudioSleep(){
  *       (syncKeepAwakeNode)を流して出口を休ませないようにしています(v232)
  *     ・【v245】寝ずの番(レイヤー5。js/keep-awake.js)が起こしている間
  *       (同期スタート後に止めている間。聞こえない信号で、凍結させない)
+ *     ・【v329。開発用の実験】🐛 の「🔌 止めた時」スイッチが「休ませない」の時、同期スタート後
+ *       (syncState.running の間)は、止めても休ませない(下の isDeckSyncPauseAwake)
  *
  * その間に休ませると、その工夫が台無しになります。
  *
@@ -1195,7 +1197,48 @@ function isDeckAudioWantedAwake(){
 
     if((typeof syncKeepAwakeNode !== "undefined") && syncKeepAwakeNode !== null){ return true; }
 
+    // 【開発用の実験】(v329)下の isDeckSyncPauseAwake の説明
+    if(isDeckSyncPauseAwake() && (typeof syncState !== "undefined") && syncState.running){ return true; }
+
     return (typeof isKeepAwakeSounding === "function") && isKeepAwakeSounding();
+
+}
+
+/*
+【開発用の実験】(v329)同期スタート後に止めた時、音の出口を休ませない
+
+v328 の実機(2026-12-19)で、XPERIA の再開が竹弘の耳で合ったのは、止めた後に出口を起こした直後に
+「⚠️ 音の出口がつまずきました +101ms」が出た2回だけでした(7回中2回)。のりの見立ては、出口が動き出すたびに
+「隠れた約0.1秒の遅れが入るか・入らないか」が選び直しになり、② を測った時と違う方になると約0.1秒ずれる、というもの
+(js/debug-log.js の「区間の実測」の後の v329 の節)。
+
+同期の一時停止では、上の sleepDeckAudioSoon が0.5秒後に出口を休ませ、寝ずの番(js/keep-awake.js)が1.5秒後に起こしています。
+休ませなければ選び直しにならず、② を測った時の状態のまま再開できるはずです。それを確かめるためのスイッチです。
+
+    ⚠️ 休ませるのは、イヤホンの1回のタッチで再開できるようにするためでした(上の 3-3 の【何が起きていたか】と、
+       js/keep-awake.js の【流れ】)。休ませない時も、1.5秒後には寝ずの番の聞こえない曲で「再生中」になるので
+       イヤホンの ⏸ は届く見込みですが、イヤホンの機種しだいなので、実機で確かめる。
+    ⚠️ 控えは localStorage の DECK_SYNC_PAUSE_AWAKE_KEY("1" なら休ませない・無ければ今までどおり休ませる)。
+       c014.html の🐛のブロックの SYNC_PAUSE_AWAKE_KEY と同じ名前にすること。押したらすぐ効きます(止めるたびに読むため)。
+    ⚠️ 実験の結果で、どちらかに決めたら、このスイッチは消す(CLAUDE.md「本番リリース前に削除するもの」)。
+       「休ませない」に決めた時は、isDeckAudioWantedAwake の上の1行を「syncState.running なら休ませない」にして残す。
+*/
+const DECK_SYNC_PAUSE_AWAKE_KEY = "norirun_sync_pause_awake";
+
+/**
+ * 🐛 の「🔌 止めた時」スイッチが「休ませない」になっているかを返します(v329。開発用の実験)。
+ *
+ * @return {boolean} true = 同期スタート後は、止めても出口を休ませない
+ */
+function isDeckSyncPauseAwake(){
+
+    try{
+        return localStorage.getItem(DECK_SYNC_PAUSE_AWAKE_KEY) === "1";
+    }
+    catch(error){
+        // 読めない時は今までどおり(休ませる)
+        return false;
+    }
 
 }
 

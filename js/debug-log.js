@@ -30,6 +30,8 @@
          音の出口の遅れが変わりました            … Bluetooth の道が開き直された時など(S26 の 456 → 200ms)
      5分に1回と、🐛 を開いた時に「様子」を1行(logDebugNow。曲の位置・音の出口・メモリ)
      同期モードで走っている間は、止めるたびに「★実測」を1行(下の「区間の実測」)
+     (v329)★実測 の行の後ろに、Chrome の遅れ・出口まで・出口が動き出してからのつまずき を足した
+            (XPERIA の「隠れた約0.1秒」の調べ。「区間の実測」の後の v329 の節)
 
  あわせて、ログを localStorage(端末に残る小さな帳面)へ写すのをやめました。1行ごとに、直近300行を全部
  読み出して書き直していた(約9万字)のに、それを見る画面が無かったためです。
@@ -509,6 +511,41 @@ const DEBUG_SEG_REPORT_MS = 120000;
 let debugSegment = null;
 let debugSegmentNo = 0;
 
+/*
+【開発用調査ログ】(v329)XPERIA の「隠れた約0.1秒」の調べ
+
+v328 の実機(2026-12-19)で分かったこと:XPERIA で止めて再開した時、竹弘の耳で「合った」のは、止めた後に
+音の出口を起こした直後に「⚠️ 音の出口がつまずきました +101ms」が出た2回だけだった(7回中2回。ほかの5回は出ていない)。
+開始(合った)の前にも、音の出口を作った直後に +101ms が1回。★実測(カチッも曲も)は、合った区間も合わなかった区間も同じ値。
+
+のりの見立て:XPERIA は音の出口が動き出すたびに、「つまずく(約0.1秒の隠れた遅れが入る)」か「つまずかない」かのどちらかになり、
+その遅れはアプリから見えない(outputLatency は 224ms のまま)。② は「つまずいた」状態で測ったので、つまずかずに起きた再開では
+約0.1秒 早く鳴った。同期の一時停止では、js/deck.js の sleepDeckAudioSoon が0.5秒後に出口を休ませ、寝ずの番(js/keep-awake.js)が
+1.5秒後に起こすので、止めるたびに状態が選び直しになる。
+
+そこで ★実測 の行の後ろに、次の3つを足します。
+
+    Chrome の遅れ … AudioContext.playbackStats の averageLatency・minimumLatency・maximumLatency
+                     (Chrome が「音を作ってから出るまで」として数えている値。区間の始まりで resetLatency して、その区間の分だけ)
+    出口まで     … AudioContext.getOutputTimestamp から求めた「いまの音の時計 − いま出口に出ている音の時計」の中央値
+                     (音の時計は0.1秒ずつの「のこぎり」なので、中央値と幅で書く)
+    出口が動き出してから … 最後に出口が動き出した時(作った時・起こした時)から、つまずきが何回・何ms あったか
+
+  → 「つまずきあり」の区間と「なし」の区間で、Chrome の遅れ・出口まで が約100ms 違えば、アプリから隠れた遅れが見える
+    = v330 で自動で足し引きできる。どちらも同じなら、隠れた遅れは Chrome の数字にも出ない(→ 出口を休ませない形で直す)
+
+⚠️ 読むだけです(resetLatency は数え直すだけで、音には何も影響しない)。原因が分かって直したら、この節の変数・関数と、
+   tickDebugSegment・reportDebugSegment・watchDebugAudioContext の「(v329)」の行を消してよい。
+*/
+
+/*
+最後に音の出口が動き出した時の控え。null = まだ出口ができていない。
+    atMs  … 動き出した時刻(指の時計 ms)
+    why   … "作った時" / "起こした時"
+    stats … その時のつまずきの合計 { events, durationSec }(readDebugPlaybackStats の形)
+*/
+let debugOutputStart = null;
+
 /**
  * 区間の入れ物を作ります(v328)。
  *
@@ -520,6 +557,7 @@ let debugSegmentNo = 0;
  *     rung      … 鳴ったカチッの時刻(音の時計の秒)で、まだずれを求めていないもの
  *     clickErrs / songErrs … 求めたずれ(ms。プラスは早い)
  *     outMinMs / outMaxMs  … 音の出口の遅れ(outputLatency)の幅
+ *     outAheadMs … (v329)getOutputTimestamp から求めた「音の時計 − 出口に出ている音の時計」(ms)の一覧
  */
 function createDebugSegment(nowMs){
 
@@ -532,7 +570,8 @@ function createDebugSegment(nowMs){
         clickErrs: [],
         songErrs: [],
         outMinMs: Infinity,
-        outMaxMs: -Infinity
+        outMaxMs: -Infinity,
+        outAheadMs: []
     };
 
 }
@@ -577,6 +616,9 @@ function tickDebugSegment(perfMs,offsetSec){
         debugSegmentNo++;
         debugSegment = createDebugSegment(perfMs);
 
+        // (v329)Chrome の遅れを、この区間の分だけ数え直す
+        resetDebugPlaybackLatency();
+
     }
 
     const seg = debugSegment;
@@ -594,6 +636,11 @@ function tickDebugSegment(perfMs,offsetSec){
         seg.outMinMs = Math.min(seg.outMinMs,outMs);
         seg.outMaxMs = Math.max(seg.outMaxMs,outMs);
     }
+
+    // (v329)出口まで(getOutputTimestamp)
+    const aheadMs = readDebugOutputAheadMs(perfMs,ctxNowSec);
+
+    if(aheadMs !== null){ seg.outAheadMs.push(aheadMs); }
 
     noteDebugSongError(seg);
     collectDebugClicks(seg,ctxNowSec);
@@ -616,6 +663,10 @@ function tickDebugSegment(perfMs,offsetSec){
         seg.reportedMs = perfMs;
         seg.clickErrs = [];
         seg.songErrs = [];
+
+        // (v329)次の行は、次の2分の分だけ
+        seg.outAheadMs = [];
+        resetDebugPlaybackLatency();
 
     }
 
@@ -758,8 +809,136 @@ function reportDebugSegment(seg,nowMs,note){
         " : カチッ " + describeDebugErrors(seg.clickErrs) +
         " / 曲 " + describeDebugErrors(seg.songErrs) +
         " / 出口の遅れ " + (seg.outMaxMs > 0 ? Math.round(seg.outMinMs) + "〜" + Math.round(seg.outMaxMs) + "ms" : "?") +
-        " / 時計の揺れ " + Math.round(wobbleMs) + "ms"
+        " / 時計の揺れ " + Math.round(wobbleMs) + "ms" +
+        // (v329)XPERIA の隠れた約0.1秒の調べ(上の節の説明)
+        " / Chrome の遅れ " + describeDebugPlaybackLatency() +
+        " / 出口まで " + describeDebugMedian(seg.outAheadMs) +
+        " / " + describeDebugOutputStart() +
+        ((typeof isDeckSyncPauseAwake === "function" && isDeckSyncPauseAwake()) ? " / 🔌 止めても休ませない" : "")
     );
+
+}
+
+/**
+ * Chrome の遅れ(playbackStats の averageLatency など)を数え直します(v329)。
+ * resetLatency が無い Chrome では何もしません(行には「?」と出る)。
+ */
+function resetDebugPlaybackLatency(){
+
+    try{
+
+        const stats = (typeof deckAudioCtx !== "undefined" && deckAudioCtx) ? deckAudioCtx.playbackStats : null;
+
+        if(stats && typeof stats.resetLatency === "function"){ stats.resetLatency(); }
+
+    }
+    catch(error){
+        // 数え直せなくても、区間の実測そのものは続けます
+    }
+
+}
+
+/**
+ * Chrome の遅れを「平均 312ms(298〜330)」の形にします(v329)。
+ *
+ * averageLatency などは秒の値です(underrunDuration と同じ。readDebugPlaybackStats)。
+ * 数え直してから Chrome が中身を新しくするまで(約1秒)は 0 のままなので、その時は「まだ」と書きます。
+ */
+function describeDebugPlaybackLatency(){
+
+    const stats = (typeof deckAudioCtx !== "undefined" && deckAudioCtx) ? deckAudioCtx.playbackStats : null;
+
+    if(!stats || typeof stats.averageLatency !== "number"){ return "?"; }
+
+    if(!(stats.averageLatency > 0)){ return "まだ"; }
+
+    const toMs = function(sec){ return Math.round(sec * 1000); };
+
+    return "平均 " + toMs(stats.averageLatency) + "ms(" + toMs(stats.minimumLatency) + "〜" + toMs(stats.maximumLatency) + ")";
+
+}
+
+/**
+ * 「いまの音の時計 − いま出口に出ている音の時計」を返します(v329。ms)。
+ *
+ * getOutputTimestamp() は「いま出口に出ている音は、音の時計で何秒目か(contextTime)」と
+ * 「それが出ていたのは指の時計で何ms か(performanceTime)」の組を返します。
+ * そこから「指の時計の perfMs に、出口に出ている音の時計」を求め、いまの音の時計(ctxNowSec)と比べます。
+ * Chrome が見込んでいる「音を作ってから出口に出るまで」の長さにあたります。
+ *
+ * ⚠️ v316 で、Bluetooth だとこの値が数百ms 行ったり来たりすると分かっています(だから中央値で見る)。
+ *
+ * @param  {number} perfMs    - いまの指の時計(ms)
+ * @param  {number} ctxNowSec - その瞬間の音の時計(秒)
+ * @return {number|null} 読めない時は null
+ */
+function readDebugOutputAheadMs(perfMs,ctxNowSec){
+
+    if(typeof deckAudioCtx.getOutputTimestamp !== "function"){ return null; }
+
+    let stamp = null;
+
+    try{ stamp = deckAudioCtx.getOutputTimestamp(); }
+    catch(error){ return null; }
+
+    // 出口が動き出したばかりの時などは 0 が返るので、使いません
+    if(!stamp || !(stamp.contextTime > 0) || !(stamp.performanceTime > 0)){ return null; }
+
+    const outNowSec = stamp.contextTime + (perfMs - stamp.performanceTime) / 1000;
+
+    return (ctxNowSec - outNowSec) * 1000;
+
+}
+
+/** 数の一覧を「中央値 312ms(250〜350)」の形にします(v329。空なら「?」) */
+function describeDebugMedian(values){
+
+    if(values.length === 0){ return "?"; }
+
+    // slice で写しを作ってから並べる(元の一覧の順番は変えない)。sort に渡す関数は「小さい順」の決まり文句
+    const sorted = values.slice().sort(function(a,b){ return a - b; });
+
+    return "中央値 " + Math.round(sorted[Math.floor(sorted.length / 2)]) + "ms(" +
+           Math.round(sorted[0]) + "〜" + Math.round(sorted[sorted.length - 1]) + ")";
+
+}
+
+/**
+ * 最後に音の出口が動き出してからの、つまずきを文字にします(v329)。
+ *
+ *     出口が動き出してから(起こした時 13:37:25)つまずき 1回・101ms
+ *     出口が動き出してから(作った時 13:23:48)つまずき なし
+ */
+function describeDebugOutputStart(){
+
+    if(!debugOutputStart){ return "出口が動き出してから ?"; }
+
+    const head = "出口が動き出してから(" + debugOutputStart.why + " " + formatDebugClockAt(debugOutputStart.atMs) + ")つまずき ";
+
+    const now = readDebugPlaybackStats();
+
+    if(!now){ return head + "?(数えられない Chrome)"; }
+
+    const events = now.events - debugOutputStart.stats.events;
+    const ms = Math.round((now.durationSec - debugOutputStart.stats.durationSec) * 1000);
+
+    return head + (events > 0 ? events + "回・" + ms + "ms" : "なし");
+
+}
+
+/**
+ * 音の出口が動き出したことを控えます(v329。上の debugOutputStart)。
+ *
+ * @param {string}  why       - "作った時" / "起こした時"
+ * @param {boolean} fromZero  - true = つまずきの合計を 0 から数える(作った時。Chrome の合計は作った時からなので)
+ */
+function noteDebugOutputStart(why,fromZero){
+
+    debugOutputStart = {
+        atMs: performance.now(),
+        why: why,
+        stats: fromZero ? { events: 0, durationSec: 0 } : (readDebugPlaybackStats() || { events: 0, durationSec: 0 })
+    };
 
 }
 
@@ -1476,8 +1655,20 @@ function watchDebugAudioContext(){
 
     debugWatchedAudioCtx = deckAudioCtx;
 
+    /*
+    (v329)出口が動き出した時を控えます(★実測の「出口が動き出してから」。上の「区間の実測」の後の v329 の節)。
+    この耳は、出口を作ってから1秒以内に付くので、作った時は「つまずきの合計 0 から」として控えます
+    (Chrome の合計は作った時から数えている。作った直後のつまずきも漏らさないため)。
+    */
+    noteDebugOutputStart("作った時",true);
+
     deckAudioCtx.addEventListener("statechange",function(){
+
         logDebugEvent("音の出口の状態 : " + deckAudioCtx.state + " / 画面 " + document.visibilityState);
+
+        // (v329)休んでいた出口が起きた(running に戻った)時
+        if(deckAudioCtx.state === "running"){ noteDebugOutputStart("起こした時",false); }
+
     });
 
     // 音の出口のエラー(出力機器の不具合など)。この知らせを出さない Chrome では、何も起きないだけ
