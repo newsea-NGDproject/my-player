@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v329)
+        ノリRun (v330)
         メインメニュー
 
     </title>
@@ -6538,6 +6538,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
            始まらないので、開始タイミングを十分調整ができる。逆に、
            メンバーの誰かが間違ったボタンを押す可能性もある為不要」。
            並べ方(.sync-time-list)は、また増やす時のためにそのままです。
+        ⚠️ v330で、時刻を15秒刻み・最低5秒後(5〜20秒後)にしました(js/sync.js の SYNC_START_GRID_SEC の【v330】)。
         */
         #sync-panel .sync-clock,
         #sync-panel .sync-countdown{
@@ -6628,8 +6629,14 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             font-variant-numeric:tabular-nums;
         }
 
+        /*
+        「あと◯秒」。(v330)文字の大きさを、左の時刻(.sync-time-main)と同じ 1.35rem にしました
+        (v329 までは 0.8rem。竹弘「「あとxx秒」の文字が小さくて見にくいので、文字サイズのみ、左の時間と同じ文字サイズに」
+        2026-12-19)。変えたのは大きさだけです(色・太さ・書体はそのまま)。
+        ⚠️ 左の時刻の大きさを変える時は、ここも一緒に変えること。
+        */
         #sync-panel .sync-time-rest{
-            font-size:0.8rem;
+            font-size:1.35rem;
 
             color:var(--text-sub);
 
@@ -11564,6 +11571,9 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
             ⚠️ data-min-sec が「現在時刻から最低何秒後か」です
                (10なら10〜20秒後の時刻を出す)。ボタンを足す時は
                この形の <button> を1つ足すだけで、JSは直さずに済みます。
+            ⚠️ (v330)刻みを15秒・data-min-sec を5にしました(5〜20秒後。「あと6秒」の次が「あと20秒」)。
+               竹弘「10秒で20秒に戻されてしまうのは、ちょっと時間が足りない」(js/sync.js の SYNC_START_GRID_SEC の【v330】)。
+               上の「10秒刻み」は v329 までの話です。
 
             ⚠️ v228から、時計は「このスマホの時計」と正直に出します。
                v227で「みんなの時計」(リードの時計)に揃えようとしましたが、
@@ -11664,7 +11674,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
                 </p>
 
                 <div class="sync-time-list">
-                    <button type="button" class="sync-time-btn" data-min-sec="10">
+                    <button type="button" class="sync-time-btn" data-min-sec="5">
                         <span class="sync-time-main">--:--:--</span>
                         <span class="sync-time-rest">あと--秒</span>
                     </button>
@@ -12038,17 +12048,21 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         display:grid; grid-template-columns:1fr 1fr; gap:4px;
     }
     #debug-log-mode,
-    #debug-sync-pause-switch,
     #debug-stretch-switch,
     #debug-roomy-switch{
         width:100%; min-width:0; margin-top:0; padding:4px 8px; font-size:0.75rem;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     }
     /*
-    (v328)ログの出し方のボタンを、上の2つの上に置いた(帯が1行ぶん高くなった)。
-    (v329)「🔌 止めた時」スイッチ(開発用の実験)を、その右に並べた。2列 × 2行で、帯の高さは v328 と同じ。
-    v328 はログの出し方のボタンを2列ぶんの幅(grid-column:1 / -1)にしていたが、半分の幅に戻した。
+    (v328)ログの出し方のボタン。上の2つの上に、2列ぶんの幅で置きます(左右の端が下の2つと揃う)。
+    grid-column:1 / -1 は「1本目の線から最後の線まで」= 端から端まで、の意味です。
+    帯が1行ぶん高くなりますが、出す行が約1/16 に減ったので、読む所が狭くなっても困らない見込みです。
+    (v329 で「🔌 止めた時」スイッチ〔開発用の実験〕を右に並べて半分の幅にしましたが、v330 で実験の結果
+     「休ませない」を本番にしてスイッチを外したので、v328 の形に戻しました)
     */
+    #debug-log-mode{
+        grid-column:1 / -1;
+    }
 
     /*
     【最小化した状態】
@@ -12102,10 +12116,9 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- (v312)新しい伸び縮みのスイッチ(開発用)。下の script の「新しい伸び縮みのスイッチ」の説明 -->
     <!-- (v314)音の出口のゆとりのスイッチ(開発用の実験)を横に並べた。下の script の「音の出口のゆとりのスイッチ」の説明 -->
     <!-- (v328)ログの出し方(📋 試験 / 👀 見張り)。下の script の「ログの出し方」の説明 -->
-    <!-- (v329)🔌 止めた時(同期の一時停止で音の出口を休ませるか。開発用の実験)。下の script の「🔌 止めた時」の説明 -->
+    <!-- (v329 にあった「🔌 止めた時」スイッチは、v330 で外した〔同期スタート後は、止めても音の出口を休ませないのが本番。js/deck.js〕) -->
     <div id="debug-stretch-bar">
         <button id="debug-log-mode">📋 ログ : 試験</button>
-        <button id="debug-sync-pause-switch">🔌 止めた時</button>
         <button id="debug-stretch-switch">🎚️ 伸び縮み</button>
         <button id="debug-roomy-switch">🛟 ゆとり</button>
     </div>
@@ -12204,6 +12217,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     const LOG_MODES = {
 
         // 📋 試験:同期モードのスタートと、一時停止 → 再開で XPERIA がずれる件(2026-12-17 から)
+        //    (v330)頭からの開始も先に鳴らす間に揃える・4拍のフェードイン・止めても音の出口を休ませない、を見る2行を足した
         test: {
             label: "📋 ログ : 試験",
             note: "試験(同期モードのスタートと再開のずれ)",
@@ -12212,6 +12226,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
                 /^同期モード ② (遅延を決定|遅延を測りました|答えを選んだ範囲)/,
                 /^同期モード ③ (みんなの拍を合わせました|スタートを予約|スタートしました|スタート →|スタート位置の実測)/,
                 /^同期モード ③ (先に鳴らす間に揃|開始の瞬間に曲が止|カウントダウンを取りやめ)/,
+                /^同期モード ③ 開始の/,                // (v330)先に鳴らし始めた位置(頭からは曲の頭から)・開始の瞬間に引き渡した理由
+                /^音の出口を休ませました/,              // (v330)同期の一時停止では出ないこと・止めたまま終えたら出ること
                 /^同期モード ④ 拍合わせ画面を閉じました/,
                 /精度を高める/,                        // 🎯(v327)
                 /^同期モード : (一時停止しました|再開 →|再開位置の実測|再開の合わせ直しはしません)/,
@@ -12372,9 +12388,9 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
     const logModeBtn = document.getElementById("debug-log-mode");
 
-    // (v329)半分の幅に並べたので「(押すと切り替え)」を外した(v328 は2列ぶんの幅だった)
+    // (v330)2列ぶんの幅に戻したので「(押すと切り替え)」も戻した(v329 だけ半分の幅で外していた)
     function refreshLogModeBtn(){
-        logModeBtn.textContent = LOG_MODES[logMode].label;
+        logModeBtn.textContent = LOG_MODES[logMode].label + "(押すと切り替え)";
     }
 
     logModeBtn.onclick = function(){
@@ -12399,68 +12415,10 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     logModeLine();
 
     /*
-    ---- (v329)🔌 止めた時:同期の一時停止で、音の出口を休ませるか(開発用の実験)----
-
-    v328 の実機(2026-12-19)で、XPERIA の再開が耳で合ったのは、止めた後に音の出口を起こした直後に
-    「⚠️ 音の出口がつまずきました +101ms」が出た2回だけでした。同期の一時停止では、0.5秒後に出口を休ませ、
-    寝ずの番が1.5秒後に起こしています。休ませなければ、② を測った時の出口の状態のまま再開できるはず、を確かめます。
-    くわしくは js/deck.js の DECK_SYNC_PAUSE_AWAKE_KEY の説明。
-
-        🔌 止めた時 : 休ませる   … 今までどおり(初めの設定)
-        🔌 止めた時 : 休ませない … 同期スタート後(走っている間)だけ、止めても出口を休ませない
-
-    ⚠️ 押したらすぐ効きます(止めるたびに js/deck.js が読むため。読み込み直しは要らない)。
-    ⚠️ 「休ませない」の時は、イヤホンの1回のタッチで再開できるかも確かめる(休ませていたのは、そのためだった)。
-    ⚠️ 控えは localStorage の SYNC_PAUSE_AWAKE_KEY。js/deck.js の DECK_SYNC_PAUSE_AWAKE_KEY と同じ名前にすること。
-       "1" なら休ませない・無ければ休ませる。
-    ⚠️ 本番リリース前に、この🐛のブロックごと消す(CLAUDE.md「本番リリース前に削除するもの」)。
-       その時、js/deck.js の isDeckSyncPauseAwake・DECK_SYNC_PAUSE_AWAKE_KEY も一緒に消す。
+    (v329 にあった「🔌 止めた時」スイッチ〔同期の一時停止で音の出口を休ませるか。開発用の実験〕は、v330 で外しました。
+    実験の結果「休ませない」が正解だったので、js/deck.js の isDeckAudioWantedAwake で、同期スタート後はいつも休ませません。
+    端末に残った localStorage の norirun_sync_pause_awake は、もうどこも読まないので害はありません)
     */
-    const SYNC_PAUSE_AWAKE_KEY = "norirun_sync_pause_awake";
-    const syncPauseSwitch = document.getElementById("debug-sync-pause-switch");
-
-    function readSyncPauseAwake(){
-        try{
-            return localStorage.getItem(SYNC_PAUSE_AWAKE_KEY) === "1";
-        }
-        catch(error){
-            return false;
-        }
-    }
-
-    // ほかのスイッチと横に並べるので、1行に収まる短い文字にしています
-    function refreshSyncPauseSwitch(){
-        syncPauseSwitch.textContent = readSyncPauseAwake()
-            ? "🔌 止めた時 : 休ませない"
-            : "🔌 止めた時 : 休ませる";
-    }
-
-    syncPauseSwitch.onclick = function(){
-
-        const nextAwake = !readSyncPauseAwake();
-
-        try{
-            // 休ませるは初めの設定なので控えを消す。休ませない時だけ "1" を書く
-            if(nextAwake){ localStorage.setItem(SYNC_PAUSE_AWAKE_KEY,"1"); }
-            else{ localStorage.removeItem(SYNC_PAUSE_AWAKE_KEY); }
-        }
-        catch(error){
-            alert("切り替えられませんでした : " + (error && error.name));
-            return;
-        }
-
-        refreshSyncPauseSwitch();
-
-        // 「【開発用】」で始まる行は、どちらのログの出し方でも🐛に出ます(上の LOG_ALWAYS)
-        console.log(
-            "【開発用】🔌 止めた時 : " +
-            (nextAwake ? "休ませない(同期スタート後は、止めても音の出口を起こしたまま)" : "休ませる(今までどおり)") +
-            "にしました。すぐ効きます"
-        );
-
-    };
-
-    refreshSyncPauseSwitch();
 
     /*
     ---- (v301)誰も受け止めなかったエラーも🐛に出します ----

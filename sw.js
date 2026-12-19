@@ -1,4 +1,4 @@
-const CACHE_NAME = 'norirun-v329';
+const CACHE_NAME = 'norirun-v330';
 
 const ASSETS = [
   'index.html',
