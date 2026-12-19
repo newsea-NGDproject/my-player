@@ -561,10 +561,18 @@ const SYNC_DECK_STAGE_WIDTH = 320;
 /*
 ---- ③ 曲開始時刻(v224) ----
 
-    SYNC_START_GRID_SEC   … 時刻ボタンの刻み(10秒)。2台に同じ時刻が
-                            並ぶので「40秒のやつ押そう」と声を掛け合える
+    SYNC_START_GRID_SEC   … 時刻ボタンの刻み(15秒。v329 までは10秒)。2台に同じ時刻が
+                            並ぶので「45秒のやつ押そう」と声を掛け合える
+
+【v330 15秒刻みにした理由】
+竹弘(2026-12-19):「10秒で20秒に戻されてしまうのは、ちょっと時間が足りない」「5秒前になったら20秒に戻るにしたい」。
+時刻ボタンの「最低何秒後か」(c014.html のボタンの data-min-sec)を10 → 5秒にし、刻みを15秒にしました。
+これで「あと20秒 … あと6秒」の次が「あと20秒」になります(10秒刻みのままだと、あと5秒の次は あと15秒)。
+時刻は :00・:15・:30・:45 の4つだけなので、声も掛け合いやすいまま(竹弘が選んだ形)。
+⚠️ 最低5秒でも、スタートの準備(先に鳴らす間に揃える)は間に合います。「続きから」は先に鳴らす6秒が短くなるだけで、
+   揃える作業は開始の約2秒前までに終わります(SYNC_WARMUP_RESEEK_ROOM_SEC)。「頭から」は約2.5秒しか要りません(SYNC_HEAD_SKIP_SEC)。
 */
-const SYNC_START_GRID_SEC = 10;
+const SYNC_START_GRID_SEC = 15;
 
 /*
 時計を書き換えるのを、秒の境目から何ms遅らせるか(v227)。
@@ -683,8 +691,64 @@ v229までは3秒でした。v230から、この間に「鳴り出しの遅れ�
 微調整で取り返す(syncWarmup の【2つのやり方】)ので、取り返す時間を
 確保するため6秒にしました。XPERIAの実測の遅れ(約0.26秒)でも、
 4秒ほどで揃います。
+
+(v330)「続きから」で、止めた位置が曲の頭に近く、6秒ぶん手前に戻れない時は、曲の頭から鳴らし始めます
+(先に鳴らす長さ = 狙いの位置 ÷ 速さ。buildSyncResumePlan の warmupSec)。
 */
 const SYNC_WARMUP_SEC = 6;
+
+/*
+【v330】「頭から」のスタートで、曲の頭の何秒(実秒)を聞かせずに使うか。
+
+v329 までの「頭から」は、開始の瞬間に1回だけ頭出しして、確かめずにすぐ音を出していました(syncFireSeek)。
+v328 の実機(2026-12-19)で、S20 が初めて約70ms 早く鳴りました(試し頭出しは頭出しの待ちを 81ms と測ったのに、本番は 9ms)。
+→ 竹弘と決めた形(案1。2026-12-19):曲の頭から音量0で鳴らし始め、その間に「続きから」と同じやり方
+  (40ms 先を狙って頭出し → 確かめる → 遅くするだけで寄せる。alignSyncWarmup)で揃えておき、
+  開始の瞬間に4拍かけて音量を上げます(SYNC_FADE_IN_BEATS)。曲の頭の約2.5秒は聞こえません。
+  竹弘「開始の同期がいちばん大事。音が出るまで2秒以上かかってもよい」
+
+    狙いの位置 = 曲の頭からこの秒数(× 速さ)より後で、最初の拍(buildSyncHeadPlan)
+    先に鳴らす長さ = 狙いの位置 ÷ 速さ(= 2.5秒〜2.5秒 + 1拍)。曲の頭(0秒)から鳴らし始めるちょうどの長さ
+
+【なぜ 2.5秒なのか(竹弘には「約2秒」と相談した)】
+揃える係は、最初の頭出しの前に「開始まで SYNC_WARMUP_RESEEK_ROOM_SEC(2秒)以上あるか」を確かめます
+(頭出し → 確かめる → 遅くして寄せる〔最大1.5秒〕→ 開始の0.5秒前に終える、の分)。
+曲が実際に動き出すまで約0.1〜0.3秒かかるので、2秒ちょうどだと最初の頭出しができないことがあります。
+試験(sandbox/test-sync-start-v330.html の H)では、鳴らし始めてから揃うまで約0.6〜1.7秒・揃った時の開始までの残りは
+1.0秒以上でした(28通り)。
+⚠️ 間に合わなかった時は、開始の瞬間は音量0のまま、再開と同じ流れで揃えてから4拍かけて音を出します
+   (handOffSyncStartToResume。曲がそのぶん遅れて聞こえ始めるだけで、拍は揃う)。
+   試験の28通りで間に合わなかったのは1通りだけ:先に鳴らす長さが2.5秒ちょうど(0拍目の位置しだい。2.5秒〜2.5秒 + 1拍)・
+   頭出しの待ちをまだ測っていない(そのアプリを開いて最初のスタート)・曲が動き出すのが遅いスマホ(約0.3秒)・
+   頭出しが手前に着いた、が重なった時(開始の瞬間から約1秒後に、揃えた音が聞こえ始めた)。
+   3.0秒にすればこれも間に合いますが、聞こえない曲の頭がそのぶん長くなります(竹弘と相談して決める)。
+⚠️ 長くするほど、聞こえない曲の頭が長くなります。短くするほど、間に合わない時が増えます。
+*/
+const SYNC_HEAD_SKIP_SEC = 2.5;
+
+/*
+【v330】先に鳴らし始める予約が、ほんの少し早く起きた時に許す幅(実秒)。
+
+「頭から」は、先に鳴らす長さを「狙いの位置 ÷ 速さ」ちょうどにしているので、予約(setTimeout)が1msでも早く起きると、
+居るべき位置が曲の頭より前(マイナス)になります。この幅の中なら曲の頭(0秒)から鳴らし、先に鳴らす間に揃えます
+(曲は少しだけ先に居ることになるが、すぐ後の頭出しで直る)。
+*/
+const SYNC_WARMUP_EARLY_TOL_SEC = 0.1;
+
+/*
+【v330】スタート・再開で音を出す時に、何拍かけて音量を上げるか(フェードイン)。
+
+v329 までは30ms(CONNECT_HEAD_FADE_SEC)で一気に上げていました。竹弘(2026-12-19):
+「フェードインにして欲しい。自然な感じになるので。一時停止からの再開もそれで」→ のりの案の「4拍で固定」で OK。
+⚙️「曲の繋ぎ方」のフェードの長さは流用しません(🧘 などで長くしていると、スタートの音がなかなか聞こえないため)。
+
+    4拍 = ピッチ150 なら 1.6秒 / ピッチ100 なら 2.4秒 / ピッチ250 なら 0.96秒(getSyncFadeInSec)
+    上げ方はまっすぐ(js/connect.js の startFade。曲の繋ぎ方のフェードインと同じ)
+
+⚠️ 上げるのは**曲の音量だけ**です(デッキの音量つまみ)。ノリノリアシストのカチッは、全体の音量つまみの側なので
+   1拍目からいつもの大きさで鳴ります(走り出しの拍が分かるように)。
+*/
+const SYNC_FADE_IN_BEATS = 4;
 
 /*
 【v249】時刻ボタンを押してから曲が本当に鳴り始めるまで、寝ずの番(レイヤー5。
@@ -723,6 +787,9 @@ const SYNC_START_CHECK_MS = 1500;
 
 ⚠️ v230から、これは「試し頭出しで測れなかった時の予備の値」です。
    ふだんは、その場で測った値(syncProbeSeekLag)を使います。
+⚠️ (v330)試し頭出し(syncProbeSeekLag)は外しました。今は次の2つにだけ使います。
+     ・頭出しの待ちをまだ測っていない時の予備の値(syncSeekLagMs が null の時。先に鳴らす間の最初の頭出し)
+     ・開始の瞬間の予約(syncFire)を、狙いの瞬間のこの分だけ前に置く(音量を上げ始める瞬間)
 
 v224〜v229は、🎬頭出し接続の待ち時間(seeked が届くまで)を21回測った
 平均14ms を使っていました。ところが竹弘の2台テスト(2026-09-27、10-04)で、
@@ -751,6 +818,8 @@ const SYNC_CHASE_END_SEC = 0.5;
 予約が遅れたり、開始の直前に準備が終わったりして、先に鳴らし始めた
 時点で残りが少ないと、取り返す時間がありません。その時は
 「頭出しで揃える」やり方に回します。
+(v330)「頭出しで揃える」やり方(syncFireSeek)は外しました。残りが少ない時は、開始の瞬間に音量0のまま
+再開と同じ流れへ引き渡し、揃えてから音を出します(handOffSyncStartToResume)。
 */
 const SYNC_CHASE_MIN_SEC = 2;
 
@@ -793,22 +862,15 @@ const SYNC_WARMUP_HOLD_TOL_MS = 10;
 const SYNC_WARMUP_HOLD_BASE_COUNT = 3;
 
 /*
-「頭出しで揃える」やり方で使う、試し頭出しの決めごと(v230)。
+頭出しの待ち(頭出しを命令してから、曲が進み出すまで)を測った時に、これより大きい値は使わない上限(ms。v230)。
 
-    SYNC_PROBE_LEAD_MS           … 開始の何ms前に、試しの頭出しをするか
-    SYNC_PROBE_SAMPLE_START_MS   … 試し頭出しから何ms後に測り始めるか
-    SYNC_PROBE_SAMPLE_COUNT      … 何回測って平均するか
-    SYNC_PROBE_SAMPLE_INTERVAL_MS… 測る間隔
-    SYNC_PROBE_MAX_LAG_MS        … これより大きい待ちは「測り損ね」とみなす
+頭出しのたびに測る所(verifySyncWarmupSeek・verifySyncResume)で、測った値をこの範囲(0〜600ms)に収めます。
 
-試しの結果が出るのは開始の 1800 − 500 − 100×2 = 1100ms 前です。本番の
-頭出しは「開始 − 待ち」に命令するので、待ちが1100msより短ければ
-間に合います。上限を600msにしてあるので、必ず間に合います。
+(v330)v230〜v329 には「頭出しで揃える」やり方の試し頭出し(syncProbeSeekLag)があり、その決めごと
+(SYNC_PROBE_LEAD_MS 1800・SYNC_PROBE_SAMPLE_START_MS 500・SYNC_PROBE_SAMPLE_COUNT 3・SYNC_PROBE_SAMPLE_INTERVAL_MS 100)も
+ここにありました。「頭から」も先に鳴らす間に揃えるようになったので、試し頭出しごと外し、この上限だけ残しました。
+(v328 の S20 は、試し頭出しが 81ms と測ったのに本番は 9ms で、約70ms 早く鳴った。測った待ちが次の頭出しで当たるとは限らない)
 */
-const SYNC_PROBE_LEAD_MS = 1800;
-const SYNC_PROBE_SAMPLE_START_MS = 500;
-const SYNC_PROBE_SAMPLE_COUNT = 3;
-const SYNC_PROBE_SAMPLE_INTERVAL_MS = 100;
 const SYNC_PROBE_MAX_LAG_MS = 600;
 
 /*
@@ -915,6 +977,10 @@ const SYNC_KEEP_AWAKE_AFTER_START_MS = 3000;
  拍を早めに予約してしまうので、進み出した後(15ms後)にします。
  曲の最初の拍がそれより後なら、1拍目から鳴ります(頭から鳴らす時の最初の拍は
  ふつう曲の頭から少し後にある)。
+
+ (v330)「頭から」も先に鳴らす間に揃えるようになったので、「続きから」と同じく0.4拍前に外します
+ (releaseSyncMetronome)。SYNC_METRONOME_KICK_AFTER_MS は、揃えてから音を出す時
+ (再開・開始の瞬間に引き渡したスタート。raiseSyncResume → holdSyncMetronomeUntilStart)にだけ使います。
 */
 const SYNC_METRONOME_RELEASE_BEATS = 0.4;
 const SYNC_METRONOME_KICK_AFTER_MS = 15;
@@ -1245,9 +1311,11 @@ let syncClockTimerId = 0;
 
     ---- v230 で足したもの(syncWarmup の【2つのやり方】) ----
     mode           … "chase"(追いかけて揃える)/ "seek"(頭出しで揃える)
+                     (v330)"chase" = 先に鳴らす間に揃える(続きからも頭からも)/
+                     "seek" = 先に鳴らし始めた時に時間が足りなかった(開始の瞬間に再開と同じ流れへ引き渡す)
     chase          … 追いかけ補正の係(js/connect.js の startDeckChase の戻り値)
-    seekLeadMs     … 頭出しを何ms早く命令するか(seek のみ。試し頭出しで測る)
-    fireTimerId    … その瞬間の予約(試し頭出しの結果で取り直すため、番号を持つ)
+    fireTimerId    … その瞬間の予約の番号
+                     (v330 で seekLeadMs〔試し頭出しで測った、頭出しを早める量〕は試し頭出しごと外した)
 
     ---- v233 で足したもの(冒頭の【v233 1拍目のカチッ】) ----
     metronomeReleased … ノリノリアシストの「準備中」の印を外したか
@@ -1258,6 +1326,7 @@ let syncClockTimerId = 0;
     ---- v325 で足したもの(syncWarmup の【v325 スタートも再開と同じ作りに】) ----
     align          … 続きからで、先に鳴らす間に揃える係の今の状態(alignSyncWarmup が作る。中身はその上の説明)。
                      頭からでは作りません(undefined)
+                     (v330)頭からでも作ります。mode が "seek" の時だけ作りません(undefined)
     chase          … (v230 と同じ名前)v325 からは、④ 遅くするだけで寄せている係(chaseSyncWarmup)
 */
 let syncCountdown = null;
@@ -4522,15 +4591,17 @@ function formatSyncClock(ms){
 }
 
 /**
- * 「今から最低 minSec 秒後」以降で、いちばん近い10秒刻みの時刻を返します。
+ * 「今から最低 minSec 秒後」以降で、いちばん近い15秒刻みの時刻を返します。
+ * (v329 までは10秒刻み・最低10秒後。v330 で15秒刻み・最低5秒後。SYNC_START_GRID_SEC の【v330】)
  *
- * Math.ceil は「切り上げ」です。10秒(10000ms)で割って切り上げてから
- * 掛け戻すと、「その時刻以上で、いちばん近い10秒刻み」になります。
+ * Math.ceil は「切り上げ」です。15秒(15000ms)で割って切り上げてから
+ * 掛け戻すと、「その時刻以上で、いちばん近い15秒刻み」になります。
  *
- *     いま 19:52:05、minSec=10 → 19:52:15 以上で最初の10秒刻み = 19:52:20
- *     (あと15秒。10秒を切った 19:52:10 には 19:52:30 に切り替わる)
+ *     いま 19:52:05、minSec=5 → 19:52:10 以上で最初の15秒刻み = 19:52:15
+ *     (あと10秒。5秒を切った 19:52:10.0 を過ぎると 19:52:30 に切り替わる = あと20秒)
  *
- * だから竹弘の指定「残り10秒になったら20秒後の時刻に切り替える」が、
+ * 画面は秒の境目ごとに書き換えるので、「あと6秒」の次が「あと20秒」になります
+ * (竹弘の指定「5秒前になったら20秒に戻る」。v329 までの「あと11秒」の次が「あと20秒」と同じ形)。
  * この1行で自然に成り立ちます。
  *
  * ⚠️ スマホの時計は、スマホごとに数秒ずれることがあります(竹弘の実機で
@@ -5486,7 +5557,6 @@ async function scheduleSyncStart(targetWallMs){
         warmStarted:false,
         mode:null,
         chase:null,
-        seekLeadMs:SYNC_SEEK_LEAD_MS,
         fireTimerId:0,
 
         /*
@@ -5624,28 +5694,34 @@ async function scheduleSyncStart(targetWallMs){
 
     const sendPerfMs = gridPerfMs - syncState.latencyMs - stretchLatencyMs;
 
-    // 頭から鳴らす時は、無音のぶんだけ後ろで曲の頭が来ます
-    const wPerfMs = sendPerfMs + plan.silenceMs;
+    /*
+    狙いの位置が鳴り始める瞬間 = 送り出す時刻。
+    (v329 までの「頭から」は、曲の頭の前に0〜1拍未満の無音をはさみ〔plan.silenceMs〕、そのぶん後ろにしていました。
+     v330 から「頭から」も、曲の頭から約2.5秒後の拍を狙いの位置にして先に鳴らす間に揃えるので、無音はありません。
+     buildSyncHeadPlan)
+    */
+    const wPerfMs = sendPerfMs;
 
     syncCountdown.plan = plan;
     syncCountdown.planText = plan.text;
     syncCountdown.wPerfMs = wPerfMs;
 
-    // 先に鳴らし始める予約(6秒前)。もう6秒を切っていたら、すぐに
-    const warmDelayMs = Math.max(0,wPerfMs - SYNC_WARMUP_SEC * 1000 - performance.now());
+    /*
+    先に鳴らし始める予約。もう間に合わなければ、すぐに。
+    (v330)先に鳴らす長さは計画が決めます(plan.warmupSec。続きからはふつう6秒・頭からは約2.5秒)。
+    「頭から」は、ちょうど曲の頭(0秒)から鳴らし始める長さです(buildSyncHeadPlan)。
+    */
+    const warmDelayMs = Math.max(0,wPerfMs - plan.warmupSec * 1000 - performance.now());
 
     syncStartTimerIds.push(setTimeout(syncWarmup,warmDelayMs));
 
     /*
-    その瞬間の予約。命令を出す瞬間 = 狙いの瞬間の14ms前。
+    その瞬間の予約。狙いの瞬間の14ms前(SYNC_SEEK_LEAD_MS)。
+    先に鳴らす間に揃っていれば、ここで音量を上げ始めます(syncRaiseChased。4拍かけて上げるので、14ms 早くても聞き分けられない)。
+    揃っていなければ、音量0のまま再開と同じ流れへ引き渡します(handOffSyncStartToResume)。
 
-    ⚠️ v230から、これは仮の予約です。「頭出しで揃える」やり方では、
-       試し頭出しで測った待ちの長さで取り直します(syncProbeSeekLag)。
-       そのために受付番号を fireTimerId にも覚えておきます。
-       「追いかけて揃える」やり方では、このまま音量を上げる合図になります。
-
-    setTimeout が遅れた分は、syncFire() が狙う位置を先へずらして
-    打ち消します(syncFire の【遅れの打ち消し】)。
+    ⚠️ v230〜v329 は、これは仮の予約で、「頭出しで揃える」やり方では試し頭出しで測った待ちの長さで取り直していました
+       (syncProbeSeekLag。v330 で外した)。受付番号を fireTimerId に覚えるのは、その名残です。
     */
     const fireDelayMs = Math.max(0,wPerfMs - SYNC_SEEK_LEAD_MS - performance.now());
 
@@ -5660,7 +5736,8 @@ async function scheduleSyncStart(targetWallMs){
         "/ 遅延 " + syncState.latencyMs + "ms" +
         (stretchLatencyMs > 0 ? " + 伸び縮み " + Math.round(stretchLatencyMs) + "ms" : "") + " ぶん早く送り出す",
         "/ " + plan.text,
-        (plan.silenceMs > 0 ? "/ 頭の前の無音 " + plan.silenceMs.toFixed(0) + "ms" : ""),
+        "/ 先に鳴らす " + plan.warmupSec.toFixed(1) + "秒" +
+        (plan.fromHead ? "(曲の頭から音量0で鳴らして揃え、" + plan.targetSec.toFixed(2) + "秒の拍から聞かせる。v330)" : ""),
         "/ ピッチ " + syncState.pitch,
         "/ みんなの拍に合わせる(基準から " + stepCount + "拍目 / 押された時刻との差 " +
         formatSyncSignedMs(gridPerfMs - targetPerfMs) + ")",
@@ -5721,9 +5798,11 @@ function applySyncPitch(){
  *
  * @return {Promise<Object|null>} 決めた内容。用意できなければ null
  *         trackId   … 鳴らす曲
- *         targetSec … 狙いの位置(曲の何秒目)
- *         silenceMs … 送り出す時刻から、狙いの位置が鳴るまでの無音(ms)
+ *         targetSec … 狙いの位置(曲の何秒目)。送り出す時刻に、ここが鳴るようにする
+ *         warmupSec … (v330)開始の何秒前(実秒)から、音量0で先に鳴らし始めるか
+ *         fromHead  … (v330)「頭から」の計画か(🐛パネルの言い方だけに使う)
  *         text      … 画面に出す説明
+ *         (v329 まであった silenceMs〔頭から鳴らす時に、曲の頭の前にはさむ無音〕は、v330 で外した。buildSyncHeadPlan)
  */
 async function prepareSyncPlan(){
 
@@ -5820,7 +5899,14 @@ function buildSyncResumePlan(track,pausedSec){
     return {
         trackId:currentTrackId,
         targetSec:targetSec,
-        silenceMs:0,
+        /*
+        (v330)先に鳴らす長さ。ふつうは6秒(SYNC_WARMUP_SEC)。止めた位置が曲の頭に近くて6秒ぶん戻れない時は、
+        曲の頭から鳴らし始める長さ(狙いの位置 ÷ 速さ)にします。v329 までは、その時は開始の瞬間に1回だけ
+        頭出しする「頭出しで揃える」やり方(syncFireSeek)に回っていました(v330 で外した)。
+        それでも2秒(SYNC_CHASE_MIN_SEC)に足りない時は、開始の瞬間に揃えてから音を出します(syncWarmup の mode)。
+        */
+        warmupSec:Math.min(SYNC_WARMUP_SEC,targetSec / rate),
+        fromHead:false,
         text:"▶ 『" + buildTitleText(track) + "』を続きから(止めた位置の直後の拍から)"
     };
 
@@ -5829,20 +5915,21 @@ function buildSyncResumePlan(track,pausedSec){
 /**
  * 「頭から」鳴らす時の内容を作ります。
  *
- * 曲の頭(0秒)を狙いの位置にし、送り出す時刻から「無音」のぶんだけ
- * 後ろで鳴らします。無音の長さは、曲の拍がみんなの拍の格子に乗るよう
- * 0〜1拍未満で決めます(🎬頭出し接続と同じ考え方。竹弘の案)。
+ * ------------------------------------------------------------
+ * 【v330 曲の頭から約2.5秒後の拍を、開始の瞬間に鳴らす】(竹弘と決めた案1。2026-12-19)
  *
- * 【無音の長さの求め方】
+ * 曲の頭から SYNC_HEAD_SKIP_SEC(2.5秒。実秒)より後で、最初の「走る拍」を狙いの位置にします。
+ * 開始の「狙いの位置 ÷ 速さ」秒前に、曲の頭(0秒)から音量0で鳴らし始め、その間に「続きから」と同じやり方で
+ * 揃えておき(alignSyncWarmup)、開始の瞬間に4拍かけて音量を上げます(syncRaiseChased)。
+ * 曲の頭の約2.5秒(〜2.5秒 + 1拍)は聞こえません。
  *
- *     曲の中で、0秒以上の最初の拍 … gFirst(曲の秒)
- *     それが鳴るのは、曲の頭から gFirst ÷ 再生速度 秒後(実秒)
+ *     走る拍は「0拍目 + 走る1拍 × k」の位置にあります(buildSyncResumePlan と同じ考え方)
+ *     k = 「2.5秒 × 速さ」以上で最初になる整数(切り上げ)
  *
- *     送り出す時刻 + 無音 + gFirst ÷ 再生速度 が、拍の格子に乗ればよい
- *     → 無音 = 「−gFirst ÷ 再生速度」を1拍で割った余り(0〜1拍未満)
- *
- * ⚠️ ちょうど1拍の無音ではありません。曲の頭が拍の上にあるとは
- *    限らないので、無音の長さで合わせます(竹弘と確認済み)。
+ * ⚠️ v329 までは、曲の頭(0秒)を狙いの位置にし、送り出す時刻から「無音」(0〜1拍未満。曲の拍がみんなの拍の格子に
+ *    乗るように決めた。🎬頭出し接続と同じ考え方)だけ後ろで、開始の瞬間に1回だけ頭出しして鳴らしていました
+ *    (syncFireSeek。確かめずにすぐ音量を上げる)。v328 の S20 で約70ms 早く鳴ったので、この形にしました
+ *    (定数 SYNC_HEAD_SKIP_SEC の説明)。
  *
  * @param  {Object} track - 頭から鳴らす曲(もうデッキに載っている)
  * @return {Object}
@@ -5850,9 +5937,8 @@ function buildSyncResumePlan(track,pausedSec){
 function buildSyncHeadPlan(track){
 
     /*
-    走る1拍の長さ(曲の秒)。(v276)拍倍率が入ったので、曲の1拍ではなく走る1拍にしました。
-    曲の1拍のままだと、×2 の曲で無音が最大2拍ぶんになり、竹弘と決めた「0〜1拍未満」を
-    はみ出すためです(下の beatRealSec が、いつもマイピッチの1拍 = 60 ÷ マイピッチ になる)。
+    走る1拍の長さ(曲の秒)。(v276)拍倍率が入ったので、曲の1拍ではなく走る1拍にしました
+    (js/beat-multiplier.js の getRunnerBeatSongSec。×2 の曲なら曲の半拍)。
     */
     const beatSongSec = getRunnerBeatSongSec(track);
 
@@ -5860,19 +5946,24 @@ function buildSyncHeadPlan(track){
 
     const rate = getTrackRate(track);
 
-    // 0秒以上で最初の拍(曲の秒)
-    const gFirstSec = beat0Sec - Math.floor(beat0Sec / beatSongSec) * beatSongSec;
+    // 聞かせずに使う長さ(曲の秒)。実秒 × 速さ
+    const skipSongSec = SYNC_HEAD_SKIP_SEC * rate;
 
-    // 1拍の長さ(実秒)
-    const beatRealSec = beatSongSec / rate;
+    /*
+    その位置以上で最初の走る拍。- 0.000001 は計算の誤差よけです(buildSyncResumePlan と同じ。
+    ちょうど拍の上だった時に、誤差で1拍飛ばされないように)。
+    */
+    const k = Math.ceil((skipSongSec - beat0Sec) / beatSongSec - 0.000001);
 
-    // 余りを「必ず0以上」で求めます(JavaScript の % は負の数だと負を返すため)
-    const silenceSec = (((-gFirstSec / rate) % beatRealSec) + beatRealSec) % beatRealSec;
+    const targetSec = beat0Sec + k * beatSongSec;
 
     return {
         trackId:currentTrackId,
-        targetSec:0,
-        silenceMs:silenceSec * 1000,
+        targetSec:targetSec,
+        // 先に鳴らす長さ = 曲の頭(0秒)から鳴らし始めて、ちょうど開始の瞬間に狙いの位置へ着く長さ(実秒)
+        warmupSec:targetSec / rate,
+        fromHead:true,
+        // 画面の文字は v329 までと同じです(曲の頭の約2.5秒が聞こえないことは、🐛パネルの「先に鳴らす ◯秒」で分かる)
         text:"▶ 『" + buildTitleText(track) + "』を頭から"
     };
 
@@ -6053,6 +6144,9 @@ function releaseSyncMetronome(countdown){
 
     /*
     頭からの時は、開始の後に任せます(syncFireSeek → holdSyncMetronomeUntilStart)。
+    (v330)頭からも先に鳴らす間に揃える("chase")ようになったので、続きからと同じくここで外します。
+    "seek"(先に鳴らし始めた時に時間が足りなかった)の時だけ外さず、開始の瞬間に揃えてから音を出す時に任せます
+    (handOffSyncStartToResume → raiseSyncResume → holdSyncMetronomeUntilStart)。
     */
     if(countdown.mode !== "chase"){ return; }
 
@@ -6067,7 +6161,7 @@ function releaseSyncMetronome(countdown){
 
     countdown.metronomeReleased = true;
 
-    kickSyncMetronome("続きから・開始の" + SYNC_METRONOME_RELEASE_BEATS + "拍前");
+    kickSyncMetronome((countdown.plan.fromHead ? "頭から" : "続きから") + "・開始の" + SYNC_METRONOME_RELEASE_BEATS + "拍前");
 
 }
 
@@ -6105,6 +6199,26 @@ function holdSyncMetronomeUntilStart(wPerfMs,label){
         kickSyncMetronome((label || "頭から") + "・開始の" + SYNC_METRONOME_KICK_AFTER_MS + "ms後");
 
     },Math.max(0,untilMs - performance.now()));
+
+}
+
+/**
+ * 【v330】スタート・再開で音を出す時に、音量を上げきるまでの秒数を返します(4拍ぶん。SYNC_FADE_IN_BEATS)。
+ *
+ * 1拍の長さは、みんなのピッチから出します(scheduleSyncStart と同じ式。60 ÷ ピッチ 秒)。
+ * ピッチがおかしな値の時は、v329 までと同じ30ms(CONNECT_HEAD_FADE_SEC)にします(無音のままにしないため)。
+ *
+ *     使う所 … syncRaiseChased(先に鳴らす間に揃ったスタート)/ raiseSyncResume(再開・開始の瞬間に引き渡したスタート)
+ *
+ * @return {number} 秒
+ */
+function getSyncFadeInSec(){
+
+    const pitch = syncState.pitch;
+
+    if(!isFinite(pitch) || pitch <= 0){ return CONNECT_HEAD_FADE_SEC; }
+
+    return SYNC_FADE_IN_BEATS * 60 / pitch;
 
 }
 
@@ -6187,6 +6301,23 @@ function holdSyncMetronomeUntilStart(wPerfMs,label){
  *
  * ⚠️ "chase"・"seek" の名前は v230 のままです(chase = 先に鳴らす間に揃える / seek = 開始の瞬間に頭出しする)。
  *    v325 から、chase の中身は「速くもして追いかける」ではなく、上の①です。
+ *
+ * ------------------------------------------------------------
+ * 【v330 頭からも、先に鳴らす間に揃える】(竹弘と決めた案1。2026-12-19)
+ *
+ * v328 の実機(2026-12-19)で、S20 の「頭から」が約70ms 早く鳴りました(試し頭出しは待ちを 81ms と測ったのに、
+ * 本番の頭出しは 9ms で動き出した。頭出しの後は確かめないので、そのまま鳴った)。竹弘「開始の同期がいちばん大事。
+ * 音が出るまで2秒以上かかってもよい」→ 上の【頭からを直さなかった理由】の「曲の頭が欠ける」を受け入れて、
+ * 頭からも①と同じにしました。
+ *
+ *     ② 頭から   … 曲の頭から約2.5秒後の拍を狙いの位置にし(buildSyncHeadPlan)、開始の「狙いの位置 ÷ 速さ」秒前に
+ *                   曲の頭(0秒)から音量0で鳴らし始めて、①と同じく先に鳴らす間に揃えます(alignSyncWarmup)。
+ *                   開始の瞬間は、揃っていれば音量を上げるだけ(syncRaiseChased)。曲の頭の約2.5秒は聞こえません
+ *     (どちらも)音量は4拍かけて上げます(getSyncFadeInSec。竹弘「フェードインにして欲しい」)
+ *     間に合わなかった時(mode が "seek")… 開始の瞬間に音量0のまま再開と同じ流れへ引き渡します(handOffSyncStartToResume)
+ *
+ * 試し頭出し(syncProbeSeekLag)と、開始の瞬間に1回だけ頭出しする係(syncFireSeek)は外しました。
+ * 「続きから」で止めた位置が曲の頭に近い時も、先に鳴らす長さを曲の頭までに縮めて①で揃えます(buildSyncResumePlan の warmupSec)。
  */
 function syncWarmup(){
 
@@ -6232,8 +6363,11 @@ function syncWarmup(){
     /*
     追いかけて揃えるには、居るべき位置が曲の中にあり(0秒以上)、
     取り返す時間が残っている必要があります。
+    (v330)「頭から」は先に鳴らす長さを「曲の頭から鳴らし始めるちょうど」にしているので(buildSyncHeadPlan)、
+    予約が少しだけ早く起きると、居るべき位置がわずかにマイナスになります。SYNC_WARMUP_EARLY_TOL_SEC の中なら、
+    曲の頭から鳴らして揃えます(すぐ後の頭出しで、居るべき位置へ直る)。
     */
-    countdown.mode = (startAtSec >= 0 && remainSec >= SYNC_CHASE_MIN_SEC) ? "chase" : "seek";
+    countdown.mode = (startAtSec >= -SYNC_WARMUP_EARLY_TOL_SEC * rate && remainSec >= SYNC_CHASE_MIN_SEC) ? "chase" : "seek";
 
     /*
     【v235】曲を止めていた位置を覚えておきます。やめた時に、ここへ戻すためです
@@ -6287,28 +6421,18 @@ function syncWarmup(){
         ));
 
     }
-    else if(countdown.wPerfMs - performance.now() > SYNC_PROBE_LEAD_MS){
 
-        // 頭出しで揃える:開始の1.8秒前に、試しの頭出しを予約します
-        syncStartTimerIds.push(setTimeout(
-            syncProbeSeekLag,
-            countdown.wPerfMs - SYNC_PROBE_LEAD_MS - performance.now()
-        ));
-
-    }
-    else{
-
-        console.log(
-            "同期モード ③ 試し頭出しの時間がありません : 予備の値 " + SYNC_SEEK_LEAD_MS + "ms で頭出しします"
-        );
-
-    }
+    /*
+    (v330)"seek" の時は、ここでは何もしません(開始の瞬間に syncFire が、音量0のまま再開と同じ流れへ引き渡す)。
+    v230〜v329 は、ここで開始の1.8秒前の試し頭出し(syncProbeSeekLag)を予約していました。
+    */
 
     console.log(
-        "同期モード ③ 開始の" + remainSec.toFixed(1) + "秒前 : 音量0で先に鳴らし始めました",
+        "同期モード ③ 開始の" + remainSec.toFixed(1) + "秒前 : 音量0で先に鳴らし始めました" +
+        (plan.fromHead ? "(頭から・曲の " + Math.max(0,startAtSec).toFixed(2) + "秒から)" : ""),
         "/ " + (countdown.mode === "chase"
-            ? "先に鳴らす間に揃えます(40ms 先へ頭出し → 遅くするだけで寄せる。その瞬間は音量を上げるだけ。v325)"
-            : "頭出しで揃えます(試し頭出しで待ちを測る)")
+            ? "先に鳴らす間に揃えます(40ms 先へ頭出し → 遅くするだけで寄せる。その瞬間は音量を4拍かけて上げるだけ。v325・v330)"
+            : "先に鳴らす時間が足りないので、開始の瞬間に音量0のまま揃えてから音を出します(v330)")
     );
 
 }
@@ -6333,151 +6457,17 @@ function getSyncDeckBaseRate(deck){
 
 }
 
-/**
- * 試しの頭出し:頭出しから曲が進み出すまでの待ちを、その場で測ります(v230)。
- *
- * 「頭出しで揃える」やり方(syncWarmup の【2つのやり方】②)でだけ使います。
- * 音量0で鳴らしている最中なので、試しに頭出ししても聞こえません。
- *
- * ------------------------------------------------------------
- * 【測り方】
- *
- * 試しの頭出しを命令した時刻を t0 とします。曲が「待ち」のあと進み
- * 出したなら、
- *
- *     位置 = 狙いの位置 + (今 − t0 − 待ち) × 再生速度
- *
- * なので、式を入れ替えて
- *
- *     待ち = (今 − t0) − (位置 − 狙いの位置) ÷ 再生速度
- *
- * これを3回測って平均します。結果で本番の頭出しの予約を取り直します。
- *
- *     本番の頭出しの命令 = 狙いの瞬間 − 待ち
- *     → 待ちのあと、ちょうど狙いの瞬間に狙いの位置から進み出す
- *
- * ⚠️ 測れなかった時は、予約を取り直さずに予備の値(14ms)のままにします。
- *    v229までと同じ動きになるだけで、スタートできなくなることはありません。
- */
-function syncProbeSeekLag(){
-
-    const countdown = syncCountdown;
-
-    if(!countdown || !countdown.plan || countdown.mode !== "seek"){ return; }
-
-    const deck = audioPlayer;
-    const plan = countdown.plan;
-
-    if(deck.paused){
-
-        console.log("同期モード ③ 試し頭出し : 曲が止まっていたので見送り(予備の値 " + SYNC_SEEK_LEAD_MS + "ms)");
-
-        return;
-
-    }
-
-    const rate = getSyncDeckBaseRate(deck);
-
-    const probeAtMs = performance.now();
-
-    deck.currentTime = plan.targetSec;
-
-    const lags = [];
-
-    let attempts = 0;
-
-    const sample = function(){
-
-        // やめた・スタートし終えた時は、何もしません
-        if(syncCountdown !== countdown){ return; }
-
-        attempts++;
-
-        /*
-        進み出しているかを確かめてから測ります(狙いの位置から30ms以上
-        進んでいること)。まだ待ちの最中に測ると、待ちを短く見積もります。
-        */
-        if(!deck.paused && !deck.seeking && deck.currentTime > plan.targetSec + 0.03 * rate){
-
-            lags.push((performance.now() - probeAtMs) - (deck.currentTime - plan.targetSec) / rate * 1000);
-
-        }
-
-        if(attempts < SYNC_PROBE_SAMPLE_COUNT){
-
-            syncStartTimerIds.push(setTimeout(sample,SYNC_PROBE_SAMPLE_INTERVAL_MS));
-
-            return;
-
-        }
-
-        applyResult();
-
-    };
-
-    const applyResult = function(){
-
-        if(lags.length === 0){
-
-            console.log("同期モード ③ 試し頭出し : 測れませんでした(予備の値 " + SYNC_SEEK_LEAD_MS + "ms)");
-
-            return;
-
-        }
-
-        const meanMs = lags.reduce(function(a,b){ return a + b; },0) / lags.length;
-
-        /*
-        ありえない値は使いません。マイナスに少しだけ出るのは読み取りの
-        誤差なので0として扱い、それより大きくマイナス・上限超えは捨てます。
-        */
-        if(meanMs < -20 || meanMs > SYNC_PROBE_MAX_LAG_MS){
-
-            console.log(
-                "同期モード ③ 試し頭出し : 測った待ち " + Math.round(meanMs) + "ms は範囲外なので使いません",
-                "(予備の値 " + SYNC_SEEK_LEAD_MS + "ms)"
-            );
-
-            return;
-
-        }
-
-        const lagMs = Math.max(0,meanMs);
-
-        countdown.seekLeadMs = lagMs;
-
-        /*
-        【v241】このスマホの「頭出しの待ち」として覚えておきます。一時停止から
-        再開する時に、みんなの拍へ合わせ直すのに使います(5-5 の syncSeekLagMs)。
-        */
-        syncSeekLagMs = lagMs;
-
-        // 本番の頭出しの予約を取り直します(狙いの瞬間 − 待ち)
-        clearTimeout(countdown.fireTimerId);
-
-        countdown.fireTimerId = setTimeout(
-            syncFire,
-            Math.max(0,countdown.wPerfMs - lagMs - performance.now())
-        );
-
-        syncStartTimerIds.push(countdown.fireTimerId);
-
-        console.log(
-            "同期モード ③ 試し頭出し : 頭出しから進み出すまで " + Math.round(lagMs) + "ms",
-            "(" + lags.length + "回の平均 / " +
-            Math.round(Math.min.apply(null,lags)) + "〜" + Math.round(Math.max.apply(null,lags)) + "ms)",
-            "→ 本番の頭出しを、そのぶん早く命令します"
-        );
-
-    };
-
-    syncStartTimerIds.push(setTimeout(sample,SYNC_PROBE_SAMPLE_START_MS));
-
-}
+/*
+(v330)ここに v230〜v329 の試し頭出し syncProbeSeekLag(「頭出しで揃える」やり方で、開始の1.8秒前に試しの頭出しをして
+頭出しの待ちを測り、本番の頭出しの予約を取り直す係)がありました。「頭から」も先に鳴らす間に揃えるようになったので外しました
+(syncWarmup の【v330 頭からも、先に鳴らす間に揃える】)。頭出しの待ちは、頭出しのたびに測った値を使います
+(verifySyncWarmupSeek・verifySyncResume が syncSeekLagMs に入れる)。
+*/
 
 /* ----------------------------------------------------------------
 【v325】「続きから」のスタートで、先に鳴らす6秒の間に、再開と同じやり方で揃える係
 (syncWarmup の【v325 スタートも再開と同じ作りに】)
+(v330)「頭から」のスタートも、この係で揃えます(先に鳴らすのは約2.5秒。syncWarmup の【v330 頭からも、先に鳴らす間に揃える】)
 
     ① 曲が実際に進み出すのを待つ               … alignSyncWarmup
     ② 40ms 先を狙って頭出しする                  … fireSyncWarmupSeek
@@ -6703,6 +6693,7 @@ function fireSyncWarmupSeek(countdown){
     /*
     Math.max(0, …) は曲の頭より前へ行かないための保険です(「続きから」は、先に鳴らし始めた時点で
     居るべき位置が0秒以上 = syncWarmup の countdown.mode の決め方。その後は前へ進むだけなので、ふつうは当たらない)。
+    (v330)「頭から」も、曲が動き出してから頭出しするので、居るべき位置はもう0秒より後です(ふつうは当たらない)。
     */
     const seekToSec = Math.max(0,
         countdown.plan.targetSec + (issuedAtMs + lagMs + SYNC_RESUME_AIM_AHEAD_MS - countdown.wPerfMs) / 1000 * rate
@@ -7276,6 +7267,17 @@ function reportSyncWarmup(countdown){
  *
  * v324 までは、続きからで曲が止まっていた時も「頭出しで揃える」(今の syncFireSeek)に回していました。
  * 引き渡した先の③(syncResumeFire)も、同じ【遅れの打ち消し】で頭出しの位置を決めます(命令の遅れの分だけ先へ)。
+ *
+ * ------------------------------------------------------------
+ * 【v330】開始の瞬間にすること(syncWarmup の【v330 頭からも、先に鳴らす間に揃える】)
+ *
+ *     先に鳴らす間に揃った(続きからも頭からも。countdown.align.state が "aligned")
+ *         → 音量を4拍かけて上げるだけ(syncRaiseChased)
+ *     揃わなかった / 曲が止まっていた / 先に鳴らす時間が足りなかった(mode が "seek")
+ *         → 音量0のまま、再開と同じ流れへ引き渡す(handOffSyncStartToResume)。揃えてから4拍かけて音を出す
+ *
+ * 「頭から」を開始の瞬間に1回だけ頭出しして鳴らす係(syncFireSeek)は外しました。上の【遅れの打ち消し】と
+ * 【v230】の「頭出しで揃える」やり方の説明は、その係の話です(引き渡した先の③にも、同じ打ち消しが入っています)。
  */
 function syncFire(){
 
@@ -7284,20 +7286,11 @@ function syncFire(){
     const countdown = syncCountdown;
     const deck = audioPlayer;
 
-    // 万一、先に鳴らし始めるのが間に合っていなかったら、ここで(その時は残りが短いので、頭出しで揃える側になる)
+    // 万一、先に鳴らし始めるのが間に合っていなかったら、ここで(その時は残りが短いので、"seek" = 引き渡す側になる)
     if(!countdown.warmStarted){ syncWarmup(); }
 
-    // 頭から:v324 のまま(上の【v325】の説明)
-    if(countdown.mode !== "chase"){
-
-        syncFireSeek(countdown);
-
-        return;
-
-    }
-
-    // 続きから・先に鳴らす間に揃った:音量を上げるだけ(曲の位置には触らない)
-    if(countdown.align && countdown.align.state === "aligned" && countdown.align.deck === deck && !deck.paused){
+    // 先に鳴らす間に揃った:音量を上げるだけ(曲の位置には触らない)
+    if(countdown.mode === "chase" && countdown.align && countdown.align.state === "aligned" && countdown.align.deck === deck && !deck.paused){
 
         syncRaiseChased(countdown);
 
@@ -7305,119 +7298,30 @@ function syncFire(){
 
     }
 
-    // 続きから・それ以外は、音量0のまま再開と同じ流れへ引き渡します(理由は🐛パネル用)
+    // それ以外は、音量0のまま再開と同じ流れへ引き渡します(理由は🐛パネル用)
+    const which = countdown.plan.fromHead ? "頭から" : "続きから";
+
     handOffSyncStartToResume(countdown,
         deck.paused
             ? "曲が止まっていた"
-            : "続きから・先に鳴らす間に揃わなかった(" + (countdown.align ? countdown.align.state : "未着手") + ")"
+            : (countdown.mode !== "chase"
+                ? which + "・先に鳴らす時間が足りなかった"
+                : which + "・先に鳴らす間に揃わなかった(" + (countdown.align ? countdown.align.state : "未着手") + ")")
     );
 
 }
 
-/**
- * 「頭から」のスタート:狙いの位置へ頭出しし、終わったら音量を上げます(v224〜v324 の syncFire の後半。
- * v325 で関数に分けただけで、中身は v324 と同じです)。
- *
- * 上の syncFire の【遅れの打ち消し】のとおり、命令が遅れた分だけ狙う位置を先へずらします。
- * 命令を早める量は、試し頭出しで測った待ち(countdown.seekLeadMs)です。
- *
- * ⚠️ 頭出しの後は確かめずに、すぐ音量を上げます。XPERIA は頭出しの着く所が毎回 −40〜+66ms ばらつくので、
- *    鳴り始めが数十ms ずれることがあります(v324 の実機で +69ms)。揃えてから音を出すと曲の頭が欠けるので、
- *    このままにしています(syncWarmup の【頭からを直さなかった理由】)。
- *
- * @param {Object} countdown - syncCountdown(この約束)
- */
-function syncFireSeek(countdown){
-
-    const plan = countdown.plan;
-    const deck = audioPlayer;
-
-    const issuedAtMs = performance.now();
-
-    // 本来の命令の瞬間(狙いの瞬間 − 頭出しの待ち)から、どれだけ遅れたか
-    const lateMs = issuedAtMs - (countdown.wPerfMs - countdown.seekLeadMs);
-
-    const rate = getSyncDeckBaseRate(deck);
-
-    /*
-    遅れたぶん、狙う位置を先へずらします(syncFire の【遅れの打ち消し】)。
-    万一早く起きた(マイナス)時も同じ式で手前へずらせますが、曲の頭より
-    前(0秒未満)には行けないので、0で止めます。
-    */
-    const seekToSec = Math.max(0,plan.targetSec + lateMs / 1000 * rate);
-
-    deck.currentTime = seekToSec;
-
-    let raised = false;
-
-    const raise = function(why){
-
-        if(raised){ return; }
-
-        raised = true;
-
-        deck.removeEventListener("seeked",onSeeked);
-
-        const doneAtMs = performance.now();
-
-        /*
-        30msで音量を上げます(🎬と同じ上げ方)。
-        ⚠️ v232から消音には触りません(先に鳴らす間も消音を使っていないため。
-           syncWarmup のコメント)。
-        */
-        startFade(deck,0,1,CONNECT_HEAD_FADE_SEC);
-
-        // 何かの理由で止められていた時の保険
-        if(deck.paused){
-
-            deck.play().catch(function(error){
-
-                console.error("同期モード ③ 再生に失敗 :",error.name,error.message);
-
-            });
-
-        }
-
-        console.log(
-            "同期モード ③ スタートしました : 頭出しの待ち " + (doneAtMs - issuedAtMs).toFixed(0) + "ms(" + why + ")",
-            "/ 頭出しを " + Math.round(countdown.seekLeadMs) + "ms 早く命令" +
-            (countdown.seekLeadMs === SYNC_SEEK_LEAD_MS ? "(予備の値)" : "(試し頭出しで測った値)"),
-            "/ 命令の遅れ " + formatSyncSignedMs(lateMs) + "(位置をずらして打ち消し済み)"
-        );
-
-        /*
-        【v233】曲が予定の位置から進み出す(開始の15ms後)まで、ノリノリアシストを
-        黙らせておき、その瞬間にすぐ予約させます(holdSyncMetronomeUntilStart)。
-        ⚠️ finishSyncStart() より前に呼ぶこと(その関数のコメント)。
-        */
-        holdSyncMetronomeUntilStart(countdown.wPerfMs);
-
-        finishSyncStart();
-
-        measureSyncAlignment(deck,plan.targetSec,countdown.wPerfMs);
-
-    };
-
-    const onSeeked = function(){ raise("頭出し完了"); };
-
-    if(!deck.seeking){
-
-        raise("待ち不要");
-
-        return;
-
-    }
-
-    deck.addEventListener("seeked",onSeeked);
-
-    setTimeout(function(){ raise("時間切れ"); },CONNECT_HEAD_SEEK_WAIT_MAX_SEC * 1000);
-
-}
+/*
+(v330)ここに v224〜v329 の「頭から」のスタートの係 syncFireSeek(開始の瞬間に1回だけ頭出しして、確かめずに30msで音量を上げる)
+がありました。v328 の実機で S20 が約70ms 早く鳴ったので、「頭から」も先に鳴らす間に揃える形にして外しました
+(syncWarmup の【v330 頭からも、先に鳴らす間に揃える】)。中身を見たい時は、git の v329 までの js/sync.js にあります。
+*/
 
 /**
  * 【v325】開始の瞬間に、音量0のまま「再開と同じ流れ」(5-5 の③〜⑥)へ引き渡します。
  *
  * syncFire が、続きからで先に鳴らす間に揃わなかった時・曲が止まっていた時に呼びます(保険。ふつうは揃っている)。
+ * (v330)頭からで揃わなかった時・先に鳴らし始めた時に時間が足りなかった時(mode が "seek")も呼びます。
  * 再開の約束(syncResume)を「スタートの約束」(kind が "start")として作り、③(syncResumeFire)から始めます。
  *
  *     合わせる拍     = 狙いの位置(plan.targetSec。止めた位置の直後の拍)
@@ -7602,6 +7506,10 @@ function handOffSyncStartToResume(countdown,why){
  * あるので(js/deck.js の【回路のかたち】)、上げた瞬間の音は、部品の遅れ(0.15秒)の後に聞こえ始めます。
  * 部品の中に残っている、上げる前の音は音量0なので、漏れません。
  *
+ * 【v330】音量は4拍かけて上げます(getSyncFadeInSec。竹弘「フェードインにして欲しい」)。「頭から」も、先に鳴らす間に
+ * 揃っていればここへ来ます。上げるのはデッキの音量つまみ(曲だけ)なので、ノリノリアシストのカチッは1拍目から
+ * いつもの大きさで鳴ります(全体の音量つまみの側。SYNC_FADE_IN_BEATS の ⚠️)。
+ *
  * @param {Object} countdown - syncCountdown(この約束)
  */
 function syncRaiseChased(countdown){
@@ -7614,8 +7522,10 @@ function syncRaiseChased(countdown){
 
     const issuedAtMs = performance.now();
 
-    // 2. 30msで音量を上げます(v232から消音には触らない)
-    startFade(deck,0,1,CONNECT_HEAD_FADE_SEC);
+    // 2. 4拍かけて音量を上げます(v330。v232〜v329 は30ms。v232から消音には触らない)
+    const fadeSec = getSyncFadeInSec();
+
+    startFade(deck,0,1,fadeSec);
 
     /*
     【v233】ふつうは開始の0.4拍前に、アシストの印をもう外してあります
@@ -7627,14 +7537,15 @@ function syncRaiseChased(countdown){
 
         countdown.metronomeReleased = true;
 
-        kickSyncMetronome("続きから・開始の瞬間(0.4拍前の予約が間に合わなかった)");
+        kickSyncMetronome((plan.fromHead ? "頭から" : "続きから") + "・開始の瞬間(0.4拍前の予約が間に合わなかった)");
 
     }
 
     console.log(
-        "同期モード ③ スタートしました : 開始の瞬間は頭出しなし(先に鳴らす間に揃えた曲の音量を上げるだけ。v325)",
-        "/ 音量を上げた時刻 狙いの瞬間から " + formatSyncSignedMs(issuedAtMs - countdown.wPerfMs),
-        "(位置はもう揃っているので、ずれても聞こえ始めが前後するだけ)"
+        "同期モード ③ スタートしました(" + (plan.fromHead ? "頭から" : "続きから") + ") : 開始の瞬間は頭出しなし(先に鳴らす間に揃えた曲の音量を上げるだけ。v325)",
+        "/ 音量を上げ始めた時刻 狙いの瞬間から " + formatSyncSignedMs(issuedAtMs - countdown.wPerfMs),
+        "(位置はもう揃っているので、ずれても聞こえ始めが前後するだけ)",
+        "/ 4拍(" + fadeSec.toFixed(2) + "秒)かけて上げます(v330)"
     );
 
     finishSyncStart();
@@ -9243,6 +9154,7 @@ v239〜v240 では、同期スタート後のイヤホンの ⏸ を「音だけ
 (GALAXY 約25ms / XPERIA 約50ms。同期スタートの「試し頭出し」の実測)。
 
     ・同期スタートで試し頭出しをしていれば、その値を使う(syncProbeSeekLag)
+      (v330)試し頭出しは外しました。同期スタートの先に鳴らす間の頭出しで測った値を使います(verifySyncWarmupSeek)
     ・無ければ予備の値(SYNC_SEEK_LEAD_MS = 14ms)で頭出しする
     ・【v242】頭出しのたびに、④で本当の待ちを測り、次に使う値にする
       (v241 は「再開した後の位置の実測」から直していましたが、XPERIA のように
@@ -9460,6 +9372,8 @@ let syncResume = null;
 このスマホの「頭出しの待ち」(ms)。null = まだ測っていない。
 同期スタートの試し頭出し(syncProbeSeekLag)と、【v242】再開の頭出しのたびに
 その場で測った値(verifySyncResume)で置き換えます。
+(v330)試し頭出しは外しました。今は、同期スタートの先に鳴らす間の頭出し(verifySyncWarmupSeek)と、
+再開の頭出し(verifySyncResume)のたびに置き換えます。
 */
 let syncSeekLagMs = null;
 
@@ -10597,10 +10511,18 @@ function raiseSyncResume(resume,errMs){
     主役のデッキの音量つまみを1にしてから(cancelConnect も1にします)、
     全体の音量つまみを30msで上げます(setDeckMasterVolume。🎬と同じ長さ)。
     つまみが無い古いブラウザでは、デッキの音量を30msで上げます。
+
+    【v330】曲の音量は4拍かけて上げます(竹弘「一時停止からの再開もそれで」)。
+    デッキの音量つまみ(曲だけ)を0から4拍かけて上げ(startFade)、全体の音量つまみは今までどおり、部品の遅れの後に
+    30msで開けます。全体のつまみはノリノリアシストのカチッも通るので、そちらでゆっくり上げると、カチッまで
+    小さくなるためです(スタートの syncRaiseChased と同じく、カチッはいつもの大きさで鳴る)。
+    全体のつまみを開ける時(部品の遅れの後)に出てくる曲の音は、デッキのつまみを0から上げ始めた所なので、漏れません。
     */
+    const fadeSec = getSyncFadeInSec();
+
     if(hasDeckMaster()){
 
-        setDeckVolume(deck,1);
+        startFade(deck,0,1,fadeSec);
 
         /*
         (v312)全体の音量つまみは、新しい伸び縮みの部品の後ろにあります(js/deck.js の【回路のかたち】)。
@@ -10612,7 +10534,8 @@ function raiseSyncResume(resume,errMs){
     }
     else{
 
-        startFade(deck,0,1,CONNECT_HEAD_FADE_SEC);
+        // (v330)全体のつまみが無い時も、4拍かけて(v241〜v329 は30ms)
+        startFade(deck,0,1,fadeSec);
 
     }
 
@@ -10643,6 +10566,7 @@ function raiseSyncResume(resume,errMs){
             "/ 頭出し " + resume.seekCount + "回 : " + resume.checks.join(" → "),
             "/ 頭出しの待ちは" + (resume.firstLagMeasured ? "測った値" : "予備の値"),
             "/ " + resume.note + " / " + resume.targetSec.toFixed(2) + "秒の位置を開始の瞬間に",
+            "/ 4拍(" + fadeSec.toFixed(2) + "秒)かけて上げます(v330)",
             (connecting ? "/ 繋ぐ準備をやり直します" : "")
         );
 
@@ -10667,6 +10591,7 @@ function raiseSyncResume(resume,errMs){
         (resume.note ? "/ " + resume.note + " " : "") +
         "/ 位置 " + resume.pausedSec.toFixed(2) + "秒で止めて、" + resume.targetSec.toFixed(2) + "秒の拍から",
         "/ 時計の点検 " + formatSyncSignedMs(getSyncAnchorDriftMs()),
+        "/ 4拍(" + fadeSec.toFixed(2) + "秒)かけて上げます(v330)",
         (connecting ? "/ 繋ぐ準備をやり直します" : "")
     );
 

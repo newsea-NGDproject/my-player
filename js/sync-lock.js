@@ -793,12 +793,24 @@ function setSyncLockAssist(kind){
  * ⚠️ 曲は止めません(鳴っていれば鳴ったまま・止めていれば止めたまま)。
  *    走り終わった後のクールダウンでも聴けるようにするためです
  *    (竹弘が OK 2026-10-24)。
+ *
+ * 【v330】止めたまま終えた時は、音の出口を休ませます
+ * v330 から、同期スタート後は止めても音の出口を休ませません(js/deck.js の isDeckAudioWantedAwake の【v330】)。
+ * 同期モードを終えたら、その理由は無くなるので、ふだんの「竹弘が止めた後」と同じく少し後に休ませます
+ * (イヤホンの1回のタッチで再開できるように。v238)。
+ * v329 までは、止めて1.5秒以内(寝ずの番が聞こえない曲を鳴らし始める前)に終えると、誰も休ませずに
+ * 出口が起きたまま残ることがありました(v329 の XPERIA の 16:28)。
+ * ⚠️ syncState.running を false にした**後**に呼ぶこと(前だと、休ませる瞬間の確かめで「同期中なので休ませない」になる。
+ *    実際の確かめは0.5秒後なので前でも間に合うが、順番で迷わないように)。
  */
 function finishSyncRun(){
 
     if(typeof cancelSyncResume === "function"){ cancelSyncResume("同期モードを終えた"); }
 
     syncState.running = false;
+
+    // 【v330】止めたまま終えた時は、少し後に音の出口を休ませます(上の【v330】)
+    if(isSyncLockMusicStopped() && typeof sleepDeckAudioSoon === "function"){ sleepDeckAudioSoon(); }
 
     if(typeof stopSyncClockBeeps === "function"){ stopSyncClockBeeps(); }
 

@@ -813,8 +813,8 @@ function reportDebugSegment(seg,nowMs,note){
         // (v329)XPERIA の隠れた約0.1秒の調べ(上の節の説明)
         " / Chrome の遅れ " + describeDebugPlaybackLatency() +
         " / 出口まで " + describeDebugMedian(seg.outAheadMs) +
-        " / " + describeDebugOutputStart() +
-        ((typeof isDeckSyncPauseAwake === "function" && isDeckSyncPauseAwake()) ? " / 🔌 止めても休ませない" : "")
+        " / " + describeDebugOutputStart()
+        // (v330)v329 の「🔌 止めても休ませない」の印は、スイッチごと外した(同期スタート後はいつも休ませない。js/deck.js)
     );
 
 }
