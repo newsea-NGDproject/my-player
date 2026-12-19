@@ -487,7 +487,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     -->
     <title>
 
-        ノリRun (v328)
+        ノリRun (v329)
         メインメニュー
 
     </title>
@@ -7102,10 +7102,10 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         }
 
         /* ======================================================
-           同期モード ④ 🎯 精度を高める(音で合わせるリハーサル)(v327)
+           同期モード ④ 🎯 同期の精度を高める(音で合わせるリハーサル)(v327。v329 で文言を変えた)
         ====================================================== */
         /*
-        ④の「🎯 精度を高める(音で合わせる)」で開く全画面です(合わせる人だけ)。
+        ④の「🎯 同期の精度を高める(音で合わせる)」で開く全画面です(合わせる人だけ)。
         作りは上の 👀(#sync-beat-screen)と同じで、モニタ・メーター・パッド・ボタンの見た目は
         👀 のもの(.sync-beat-* / .sync-nudge-*)を借ります。ここに書くのは、違う所だけです。
 
@@ -7140,6 +7140,15 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
             border-color:var(--main-blue);
             color:var(--main-blue);
+        }
+
+        /*
+        (v329)文言が「🎯 同期の精度を高める(音で合わせる)」と長くなったので、入りきらない幅では
+        意味の塊の間で折り返します(竹弘の決まり。手本は .exclude-box .text-chunk)。
+        inline-block にした塊は途中で折れず、入りきらない時は塊ごと次の行へ送られます。
+        */
+        #sync-panel .sync-rh-open-btn .text-chunk{
+            display:inline-block;
         }
 
         /* 画面の上の「イヤホンは片耳だけ …」は、聴き比べる一言より少し小さく */
@@ -11605,8 +11614,10 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
                 リードの「🔊 もう一度カチッを鳴らす」と聴き比べて、1つの「タン」に合わせます。
                 見せる・隠すは js/sync.js の refreshSyncRehearsalOpenBtn。資料は docs/sync-rehearsal.html
                 (竹弘の答え Q1 2026-12-14:「👀 みんなの拍を見比べる」のすぐ下)
+                (v329)文言を「🎯 同期の精度を高める(音で合わせる)」に(竹弘 2026-12-19)。長くなったので、
+                入りきらない幅では「🎯 同期の精度を高める」と「(音で合わせる)」の間で折り返します(.text-chunk)
             -->
-            <button type="button" id="sync-rh-open-btn" class="sync-btn sync-rh-open-btn" style="display:none;">🎯 精度を高める(音で合わせる)</button>
+            <button type="button" id="sync-rh-open-btn" class="sync-btn sync-rh-open-btn" style="display:none;"><span class="text-chunk">🎯 同期の精度を高める</span><span class="text-chunk">(音で合わせる)</span></button>
 
             <p class="connect-note sync-beat-open-note" id="sync-rh-open-note" style="display:none;">
                 リードの「もう一度カチッを鳴らす」に、<br>
@@ -11805,7 +11816,8 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     </div>
 
     <!--
-        (v327)🎯 精度を高める(音で合わせるリハーサル)の全画面。合わせる人だけが開きます。
+        (v327)🎯 同期の精度を高める(音で合わせるリハーサル)の全画面。合わせる人だけが開きます。
+        (v329 で「🎯 精度を高める」から文言を変えた。竹弘 2026-12-19。ノリ注入の「🎯 精度を高める(C地点)」とは別物)
 
         竹弘の実機(2026-12-13)「鳴り始めが揃わないと、合っているかを確かめられない」
         「光の点滅では合わせられない(XPERIA は画面の応答も遅い)」→ 走る時と同じイヤホンで、
@@ -11825,7 +11837,7 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
         <div class="sync-beat-inner">
 
-            <p class="sync-beat-title" id="sync-rh-title">🎯 精度を高める</p>
+            <p class="sync-beat-title" id="sync-rh-title">🎯 同期の精度を高める</p>
 
             <!-- 何と何を聴き比べるか(選んだ音で変わる。js/sync.js が書き換えます) -->
             <p class="sync-beat-lead" id="sync-rh-lead"></p>
@@ -12026,19 +12038,17 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
         display:grid; grid-template-columns:1fr 1fr; gap:4px;
     }
     #debug-log-mode,
+    #debug-sync-pause-switch,
     #debug-stretch-switch,
     #debug-roomy-switch{
         width:100%; min-width:0; margin-top:0; padding:4px 8px; font-size:0.75rem;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     }
     /*
-    (v328)ログの出し方のボタン。上の2つの上に、2列ぶんの幅で置きます(左右の端が下の2つと揃う)。
-    grid-column:1 / -1 は「1本目の線から最後の線まで」= 端から端まで、の意味です。
-    帯が1行ぶん高くなりますが、出す行が約1/16 に減ったので、読む所が狭くなっても困らない見込みです。
+    (v328)ログの出し方のボタンを、上の2つの上に置いた(帯が1行ぶん高くなった)。
+    (v329)「🔌 止めた時」スイッチ(開発用の実験)を、その右に並べた。2列 × 2行で、帯の高さは v328 と同じ。
+    v328 はログの出し方のボタンを2列ぶんの幅(grid-column:1 / -1)にしていたが、半分の幅に戻した。
     */
-    #debug-log-mode{
-        grid-column:1 / -1;
-    }
 
     /*
     【最小化した状態】
@@ -12092,8 +12102,10 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
     <!-- (v312)新しい伸び縮みのスイッチ(開発用)。下の script の「新しい伸び縮みのスイッチ」の説明 -->
     <!-- (v314)音の出口のゆとりのスイッチ(開発用の実験)を横に並べた。下の script の「音の出口のゆとりのスイッチ」の説明 -->
     <!-- (v328)ログの出し方(📋 試験 / 👀 見張り)。下の script の「ログの出し方」の説明 -->
+    <!-- (v329)🔌 止めた時(同期の一時停止で音の出口を休ませるか。開発用の実験)。下の script の「🔌 止めた時」の説明 -->
     <div id="debug-stretch-bar">
         <button id="debug-log-mode">📋 ログ : 試験</button>
+        <button id="debug-sync-pause-switch">🔌 止めた時</button>
         <button id="debug-stretch-switch">🎚️ 伸び縮み</button>
         <button id="debug-roomy-switch">🛟 ゆとり</button>
     </div>
@@ -12360,8 +12372,9 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
     const logModeBtn = document.getElementById("debug-log-mode");
 
+    // (v329)半分の幅に並べたので「(押すと切り替え)」を外した(v328 は2列ぶんの幅だった)
     function refreshLogModeBtn(){
-        logModeBtn.textContent = LOG_MODES[logMode].label + "(押すと切り替え)";
+        logModeBtn.textContent = LOG_MODES[logMode].label;
     }
 
     logModeBtn.onclick = function(){
@@ -12384,6 +12397,70 @@ file_path_list ではなく track_id_list(現行スキーマ通り)を使用す�
 
     refreshLogModeBtn();
     logModeLine();
+
+    /*
+    ---- (v329)🔌 止めた時:同期の一時停止で、音の出口を休ませるか(開発用の実験)----
+
+    v328 の実機(2026-12-19)で、XPERIA の再開が耳で合ったのは、止めた後に音の出口を起こした直後に
+    「⚠️ 音の出口がつまずきました +101ms」が出た2回だけでした。同期の一時停止では、0.5秒後に出口を休ませ、
+    寝ずの番が1.5秒後に起こしています。休ませなければ、② を測った時の出口の状態のまま再開できるはず、を確かめます。
+    くわしくは js/deck.js の DECK_SYNC_PAUSE_AWAKE_KEY の説明。
+
+        🔌 止めた時 : 休ませる   … 今までどおり(初めの設定)
+        🔌 止めた時 : 休ませない … 同期スタート後(走っている間)だけ、止めても出口を休ませない
+
+    ⚠️ 押したらすぐ効きます(止めるたびに js/deck.js が読むため。読み込み直しは要らない)。
+    ⚠️ 「休ませない」の時は、イヤホンの1回のタッチで再開できるかも確かめる(休ませていたのは、そのためだった)。
+    ⚠️ 控えは localStorage の SYNC_PAUSE_AWAKE_KEY。js/deck.js の DECK_SYNC_PAUSE_AWAKE_KEY と同じ名前にすること。
+       "1" なら休ませない・無ければ休ませる。
+    ⚠️ 本番リリース前に、この🐛のブロックごと消す(CLAUDE.md「本番リリース前に削除するもの」)。
+       その時、js/deck.js の isDeckSyncPauseAwake・DECK_SYNC_PAUSE_AWAKE_KEY も一緒に消す。
+    */
+    const SYNC_PAUSE_AWAKE_KEY = "norirun_sync_pause_awake";
+    const syncPauseSwitch = document.getElementById("debug-sync-pause-switch");
+
+    function readSyncPauseAwake(){
+        try{
+            return localStorage.getItem(SYNC_PAUSE_AWAKE_KEY) === "1";
+        }
+        catch(error){
+            return false;
+        }
+    }
+
+    // ほかのスイッチと横に並べるので、1行に収まる短い文字にしています
+    function refreshSyncPauseSwitch(){
+        syncPauseSwitch.textContent = readSyncPauseAwake()
+            ? "🔌 止めた時 : 休ませない"
+            : "🔌 止めた時 : 休ませる";
+    }
+
+    syncPauseSwitch.onclick = function(){
+
+        const nextAwake = !readSyncPauseAwake();
+
+        try{
+            // 休ませるは初めの設定なので控えを消す。休ませない時だけ "1" を書く
+            if(nextAwake){ localStorage.setItem(SYNC_PAUSE_AWAKE_KEY,"1"); }
+            else{ localStorage.removeItem(SYNC_PAUSE_AWAKE_KEY); }
+        }
+        catch(error){
+            alert("切り替えられませんでした : " + (error && error.name));
+            return;
+        }
+
+        refreshSyncPauseSwitch();
+
+        // 「【開発用】」で始まる行は、どちらのログの出し方でも🐛に出ます(上の LOG_ALWAYS)
+        console.log(
+            "【開発用】🔌 止めた時 : " +
+            (nextAwake ? "休ませない(同期スタート後は、止めても音の出口を起こしたまま)" : "休ませる(今までどおり)") +
+            "にしました。すぐ効きます"
+        );
+
+    };
+
+    refreshSyncPauseSwitch();
 
     /*
     ---- (v301)誰も受け止めなかったエラーも🐛に出します ----
