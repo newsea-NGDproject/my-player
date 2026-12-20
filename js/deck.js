@@ -1517,6 +1517,29 @@ XPERIA は、音の出口が動き出すたびに、隠れた約70ms の遅れ�
 → js/sync.js が ② を測った時の値を覚えておき、スタート・再開・🎯 のたびに、いまの値との差だけ
   送り出す時刻をずらします(js/sync.js の getSyncChromeFix。竹弘 OK 2026-12-20)。S20 はいつも 269ms で、差は 0 です。
 
+【v333 Chrome の遅れを2つに分けて控える】(v332 の実機 2026-12-20)
+
+Chrome の遅れは「スマホ(Android)が申告する遅れ」(AudioContext.outputLatency)と「Chrome 自身の分」の足し算です。
+
+    Chrome 自身の分 = Chrome の遅れ − スマホの申告
+
+    XPERIA  … 自身 117 ⇄ 48(隠れた約70ms はここに出る。スピーカーでも Bluetooth でも)/ 申告はほぼ同じ → 耳と合う
+    S26     … 自身 53 ⇄ 47(ほぼ同じ)/ 申告 216 ⇄ 456(Bluetooth の出口の状態が2つある)
+              → 申告は 240ms 変わるのに、② を状態ごとに並べると本当の差は約50ms だけ(456 の時 636〜653ms / 216 の時 575〜608ms)
+    S20     … 自身 45〜53・申告 216〜224 のまま
+
+→ v332 は Chrome の遅れの差(S26 で +234ms)で直して、S26 の Bluetooth で約0.18秒ずれた。v333 から js/sync.js は
+  **Chrome 自身の分の差だけ**で直します(readDeckChromeLatencyState の ownMs)。申告(outMs)は、大きく変わった時に
+  🐛 で知らせるのに使うだけです(本当のずれは、アプリが読める数字のどこにも出ないため)。
+
+【v333 画面が消えている間の区切りは使わない】
+
+画面が消えている間、Chrome の遅れは申告と同じ値に固まります(S26 は2分間 457〜457・S20 は 220。自身の分が 0 に見える)。
+v332 では、S20 が画面をつけて4秒後の再開で、消えていた間の値(220)を使って −49ms 直してしまいました。
+→ 画面が見えていない間の区切りは控えず、見えるようになった瞬間に数え直します(handleDeckChromeLatencyVisibility)。
+  いちばん短い値といちばん長い値が同じ区切り(固まった数字)も控えません。
+  控え(recent)は捨てないので、画面を消したままのイヤホンの再開は、消す前の値で直します。
+
 【測り方】
 
 音の出口が動いている間(state が "running")だけ、DECK_CHROME_LATENCY_WINDOW_MS(2秒)ごとに
@@ -1555,8 +1578,9 @@ const DECK_CHROME_LATENCY_MAX_MS = 3000;
     listening … 音の出口の statechange の受け口を付けたか
     missing   … この Chrome では読めない(true なら何もしない)
     startMs   … いまの区切りを数え始めた時刻(指の時計 ms)
-    recent    … 直近の区切りの平均(ms)。新しいものが後ろ。出口を休ませた・起こした時に空にする
-    last      … いちばん新しい区切り { no, avgMs, minMs, maxMs, atMs, spanMs }。まだ無ければ null
+    recent    … 直近の区切り { avgMs, outMs }(ms。v333 から2つの組。outMs は申告が読めなかった時 null)。
+                新しいものが後ろ。出口を休ませた・起こした時に空にする(画面が消えた時は空にしない)
+    last      … いちばん新しい区切り { no, avgMs, outMs, minMs, maxMs, atMs, spanMs }。まだ無ければ null(outMs は v333 から)
                 (出口を休ませた・起こした時も残す。js/debug-log.js が no で「新しい区切りが来たか」を見分けるため)
     no        … 区切りの通し番号
 */
@@ -1598,8 +1622,23 @@ function startDeckChromeLatencyWatch(){
     */
     deckAudioCtx.addEventListener("statechange",handleDeckChromeLatencyState);
 
+    // (v333)画面が消えた・ついた時は、区切りを数え直します(上の【v333 画面が消えている間の区切りは使わない】)
+    document.addEventListener("visibilitychange",handleDeckChromeLatencyVisibility);
+
     // 作った時点の状態で、見回りを始める(もう動いていれば)
     handleDeckChromeLatencyState();
+
+}
+
+/**
+ * 画面が消えた・ついた時に呼ばれます(v333)。いまの区切りを捨てて数え直します。
+ *
+ * 消えていた間の数字が、見えるようになった後の区切りに混ざらないようにするためです。
+ * 控え(recent)は捨てません(消す前の値は、画面を消したままの再開でも使える)。
+ */
+function handleDeckChromeLatencyVisibility(){
+
+    if(deckAudioCtx && deckAudioCtx.state === "running"){ resetDeckChromeLatency(performance.now()); }
 
 }
 
@@ -1666,18 +1705,51 @@ function tickDeckChromeLatency(nowMs){
 
     }
 
+    /*
+    (v333)画面が見えていない間の区切りは控えず、数え直すだけにします(上の【v333 画面が消えている間の区切りは使わない】)。
+    visibilityState は "visible"(見えている)か "hidden"(消えている・ほかのアプリの裏)です。
+    */
+    if(document.visibilityState !== "visible"){
+
+        resetDeckChromeLatency(nowMs);
+
+        return;
+
+    }
+
+    const minMs = stats.minimumLatency * 1000;
+    const maxMs = stats.maximumLatency * 1000;
+
+    // (v333)いちばん短い値といちばん長い値が同じ区切りは、固まった数字なので控えません(同じ【v333 …】)
+    if(minMs === maxMs){
+
+        resetDeckChromeLatency(nowMs);
+
+        return;
+
+    }
+
+    /*
+    (v333)同じ時のスマホの申告(outputLatency。秒)も控えます。Chrome 自身の分 = avgMs − outMs を求めるためです。
+    読めない・おかしな値(S26 で 516296ms と出たことがある)の時は null にして、その区切りでは自身の分を求めません。
+    */
+    const outRawMs = deckAudioCtx.outputLatency * 1000;
+
+    const outMs = (outRawMs > 0 && outRawMs <= DECK_CHROME_LATENCY_MAX_MS) ? outRawMs : null;
+
     watch.no++;
 
     watch.last = {
         no: watch.no,
         avgMs: avgMs,
-        minMs: stats.minimumLatency * 1000,
-        maxMs: stats.maximumLatency * 1000,
+        outMs: outMs,
+        minMs: minMs,
+        maxMs: maxMs,
         atMs: nowMs,
         spanMs: nowMs - watch.startMs
     };
 
-    watch.recent.push(avgMs);
+    watch.recent.push({ avgMs:avgMs, outMs:outMs });
 
     // 古い区切りを捨てる(shift は配列の先頭 = いちばん古いものを取り出す命令)
     while(watch.recent.length > DECK_CHROME_LATENCY_KEEP){ watch.recent.shift(); }
@@ -1722,14 +1794,58 @@ function resetDeckChromeLatency(nowMs){
  */
 function readDeckChromeLatencyMs(){
 
+    return pickDeckChromeMiddle(deckChromeLatency.recent.map(function(w){ return w.avgMs; }));
+
+}
+
+/**
+ * いまの Chrome の遅れを、2つに分けて返します(v333。js/sync.js の getSyncChromeFix と ② の控えが使う)。
+ *
+ *     avgMs … Chrome の遅れ(readDeckChromeLatencyMs と同じ)
+ *     outMs … スマホ(Android)が申告する遅れ(outputLatency)
+ *     ownMs … Chrome 自身の分(区切りごとの avgMs − outMs の、まん中の値)
+ *
+ * どれも ms の整数。outMs・ownMs は、申告が読めた区切りが無ければ null です。
+ * 控えがまだ無い・読めない端末では、答えそのものが null です。
+ *
+ * ⚠️ ownMs は「まん中の avgMs − まん中の outMs」ではなく、区切りごとに引いてからまん中を取ります
+ *    (同じ区切りの2つの数字の組で引くため。申告は 216 ⇄ 224 のように 8ms 刻みで揺れる)。
+ *
+ * @return {{avgMs:number, outMs:number|null, ownMs:number|null}|null}
+ */
+function readDeckChromeLatencyState(){
+
     const recent = deckChromeLatency.recent;
 
     if(recent.length === 0){ return null; }
 
-    if(recent.length < DECK_CHROME_LATENCY_KEEP){ return Math.round(recent[recent.length - 1]); }
+    // 申告が読めた区切りだけ(filter は条件に合うものだけを残した新しい配列を作る命令)
+    const withOut = recent.filter(function(w){ return w.outMs !== null; });
+
+    return {
+        avgMs: pickDeckChromeMiddle(recent.map(function(w){ return w.avgMs; })),
+        outMs: pickDeckChromeMiddle(withOut.map(function(w){ return w.outMs; })),
+        ownMs: pickDeckChromeMiddle(withOut.map(function(w){ return w.avgMs - w.outMs; }))
+    };
+
+}
+
+/**
+ * 区切りの値の並びから「いまの値」を1つ選びます(v333 で readDeckChromeLatencyMs から切り出した。決め方は v332 と同じ)。
+ *
+ * DECK_CHROME_LATENCY_KEEP 回そろっていれば、まん中の値。足りない時は、いちばん新しい値(上の【測り方】)。
+ *
+ * @param  {number[]} values - 古い順の値(ms)
+ * @return {number|null} ms の整数。値が1つも無ければ null
+ */
+function pickDeckChromeMiddle(values){
+
+    if(values.length === 0){ return null; }
+
+    if(values.length < DECK_CHROME_LATENCY_KEEP){ return Math.round(values[values.length - 1]); }
 
     // 並べ替えた写しのまん中(slice で写してから並べ替える。sort は元の配列を並べ替えてしまうため)
-    const sorted = recent.slice().sort(function(a,b){ return a - b; });
+    const sorted = values.slice().sort(function(a,b){ return a - b; });
 
     return Math.round(sorted[Math.floor(sorted.length / 2)]);
 
@@ -1738,7 +1854,7 @@ function readDeckChromeLatencyMs(){
 /**
  * いちばん新しい区切りの控えを返します(v332。js/debug-log.js の★実測が、区間ごとに集めて書く)。まだ無ければ null。
  *
- * @return {{no:number, avgMs:number, minMs:number, maxMs:number, atMs:number, spanMs:number}|null}
+ * @return {{no:number, avgMs:number, outMs:number|null, minMs:number, maxMs:number, atMs:number, spanMs:number}|null}
  */
 function getDeckChromeLatencyLast(){
 
@@ -1747,7 +1863,9 @@ function getDeckChromeLatencyLast(){
 }
 
 /**
- * いまの Chrome の遅れを🐛パネル用の文字にします(v332)。「275ms(直近 274・275・276)」の形。
+ * いまの Chrome の遅れを🐛パネル用の文字にします(v332)。
+ *
+ *     「503ms(自身 47・申告 456 / 直近 503・503・503)」(v333 から自身・申告を足した)
  *
  * @return {string}
  */
@@ -1755,11 +1873,13 @@ function describeDeckChromeLatency(){
 
     if(deckChromeLatency.missing){ return "読めない端末"; }
 
-    const nowMs = readDeckChromeLatencyMs();
+    const state = readDeckChromeLatencyState();
 
-    if(nowMs === null){ return "まだ測れていない"; }
+    if(state === null){ return "まだ測れていない"; }
 
-    return nowMs + "ms(直近 " + deckChromeLatency.recent.map(function(ms){ return Math.round(ms); }).join("・") + ")";
+    return state.avgMs + "ms(" +
+           (state.ownMs !== null ? "自身 " + state.ownMs + "・申告 " + state.outMs : "申告が読めない") +
+           " / 直近 " + deckChromeLatency.recent.map(function(w){ return Math.round(w.avgMs); }).join("・") + ")";
 
 }
 

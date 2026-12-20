@@ -549,6 +549,10 @@ v332 から js/sync.js がその差で自動で直すので、Chrome の遅れ�
 ★実測 の「Chrome の遅れ」は、その区切り(getDeckChromeLatencyLast)を区間の分だけ集めて書きます
 (v329〜v331 は、ここで区間の始まりに resetLatency していた。数え直しを2か所で呼ぶと、互いの平均を短く切ってしまうため、やめた)。
 行の後ろの「直し」は、その区間のスタート・再開で使った差です(js/sync.js の syncChromeFixApplied)。
+
+(v333)「Chrome の遅れ 平均 503ms(450〜556・自身 47・申告 456)」の形にしました。自身 = Chrome の遅れ − スマホの申告(outputLatency)。
+v333 から直すのは自身の分の差だけなので(js/deck.js の 3-5【v333 …】)、「直し」の「② の時」も自身の分です。
+画面が消えている間の区切りは js/deck.js が控えないので、画面を消したまま走った区間は「まだ」になることがあります。
 */
 
 /*
@@ -899,22 +903,39 @@ function describeDebugPlaybackLatency(seg){
     let minMs = Infinity;
     let maxMs = -Infinity;
 
+    // (v333)スマホの申告(outMs)が読めた区切りの、申告と Chrome 自身の分(avgMs − outMs)の合計
+    let outSumMs = 0;
+    let ownSumMs = 0;
+    let outCount = 0;
+
     windows.forEach(function(w){
 
         sumMs += w.avgMs;
         minMs = Math.min(minMs,w.minMs);
         maxMs = Math.max(maxMs,w.maxMs);
 
+        // v332 の区切りには outMs が無い(undefined)ので、数の時だけ数えます
+        if(typeof w.outMs === "number"){
+
+            outSumMs += w.outMs;
+            ownSumMs += w.avgMs - w.outMs;
+            outCount++;
+
+        }
+
     });
 
-    return "平均 " + Math.round(sumMs / windows.length) + "ms(" + Math.round(minMs) + "〜" + Math.round(maxMs) + ")";
+    return "平均 " + Math.round(sumMs / windows.length) + "ms(" + Math.round(minMs) + "〜" + Math.round(maxMs) +
+           (outCount > 0 ? "・自身 " + Math.round(ownSumMs / outCount) + "・申告 " + Math.round(outSumMs / outCount) : "") +
+           ")";
 
 }
 
 /**
  * この区間のスタート・再開で使った「Chrome の遅れの差」を短い文字にします(v332)。
  *
- *     「直し −69ms(② の時 344)」 / 「直し なし(② の時の値が無い)」 / 「直し なし(いまの値がまだ)」 / 「直し ?」
+ *     「直し −69ms(② の時 117)」 / 「直し なし(② の時の値が無い)」 / 「直し なし(いまの値がまだ)」 / 「直し ?」
+ *     (v333 から「② の時」は Chrome 自身の分。js/sync.js の getSyncChromeFix)
  *
  * ⚠️ syncChromeFixApplied は js/sync.js の変数です(5-2a 節)。typeof で確かめるのは、古い版・検証ページでも止まらないためです。
  *
